@@ -1,16 +1,17 @@
-name: Test and release
+name: Package and Release
 
 on:
   push:
     branches: [main]
     tags: ['v*']
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  validate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,24 +20,47 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install lupa
       - run: python tests/run.py
+      - name: Check release tag matches the addon version
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          version = re.search(r'^## Version:\s*(.+)$', Path('BazUI.toc').read_text(), re.M)[1].strip()
+          assert os.environ['RELEASE_TAG'] == 'v' + version, 'Tag must match the TOC version'
+          PY
 
-  release:
-    needs: test
-    if: startsWith(github.ref, 'refs/tags/')
+  package:
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Check the tag and build the install ZIP
-        run: |
-          version=$(awk '/^## Version:/ {print $3}' BazUI.toc)
-          test "$GITHUB_REF_NAME" = "v$version"
-          git archive --format=zip --prefix=BazUI/ -o "BazUI-$GITHUB_REF_NAME.zip" HEAD
-          unzip -t "BazUI-$GITHUB_REF_NAME.zip"
-      - name: Publish GitHub release
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Check CurseForge publishing is set up
+        if: startsWith(github.ref, 'refs/tags/')
         env:
-          GH_TOKEN: ${{ github.token }}
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "BazUI-$GITHUB_REF_NAME.zip" \
-            --verify-tag --title "BazUI $GITHUB_REF_NAME" --notes-file CHANGELOG.md
+          grep -Eq '^## X-Curse-Project-ID: [0-9]+' BazUI.toc || { echo "::error::Add ## X-Curse-Project-ID to BazUI.toc before releasing"; exit 1; }
+          [ -n "$CF_API_KEY" ] || { echo "::error::Add the CF_API_KEY repository secret before releasing"; exit 1; }
+      - name: Package
+        uses: BigWigsMods/packager@v2
+        with:
+          args: ${{ github.event_name == 'workflow_dispatch' && '-d' || '' }}
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          GH_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BazUI-package
+          path: .release/*.zip
+          # .release is a hidden folder, which this step skips unless told.
+          include-hidden-files: true
+          if-no-files-found: error

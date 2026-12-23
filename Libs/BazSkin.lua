@@ -16,7 +16,7 @@
 --   local edge = border:SetLook(scale, fillAlpha)  -- redraw; returns the
 --                                           -- border's width at that scale
 --   Skin.FontFile()                       -- the Doris font, if it loads
---   Skin.STATUSBAR                        -- the fill every bar uses
+--   Skin.ApplyBarTexture(statusBar)       -- tint with SetStatusBarColor
 --   local shape = Skin.CreateRounded(frame, 8)  -- a solid rounded box
 --   shape:SetColor(r, g, b, a)
 ---------------------------------------------------------------------------
@@ -52,8 +52,20 @@ Skin.colors = {
     danger    = { 0.85, 0.30, 0.30, 1.00 },
 }
 
--- The fill every status bar in the suite is drawn with.
-Skin.STATUSBAR = "Interface\\TargetingFrame\\UI-StatusBar"
+-- Desaturate the client's colored fill before applying the addon's tint.
+local healthAtlas = "UI-HUD-UnitFrame-Player-PortraitOn-Bar-Health"
+local getAtlas = C_Texture and C_Texture.GetAtlasInfo
+if getAtlas and getAtlas(healthAtlas .. "-c60") then
+    healthAtlas = healthAtlas .. "-c60"
+elseif not getAtlas or not getAtlas(healthAtlas) then
+    healthAtlas = nil
+end
+Skin.STATUSBAR = healthAtlas or "Interface\\TargetingFrame\\UI-StatusBar"
+
+function Skin.ApplyBarTexture(bar)
+    bar:SetStatusBarTexture(Skin.STATUSBAR)
+    if healthAtlas then bar:SetStatusBarDesaturated(true) end
+end
 
 ---------------------------------------------------------------------------
 -- The border
@@ -293,7 +305,12 @@ function Skin.CreateProgressBar(parent,width,opts)
     })
     local function Segment(r,g,b)
         local tex = bar:CreateTexture(nil,"BORDER")
-        tex:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        if healthAtlas then
+            tex:SetAtlas(healthAtlas)
+            tex:SetDesaturated(true)
+        else
+            tex:SetTexture(Skin.STATUSBAR)
+        end
         tex:SetVertexColor(r,g,b)
         tex:SetHeight(height-2*inset)
         return tex

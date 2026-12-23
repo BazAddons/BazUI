@@ -2,7 +2,8 @@
 ## Title: BazUI
 ## Notes: A unified window for your character and game panels.
 ## Author: Baz4k
-## Version: 001
+## Version: 002
+## X-Curse-Project-ID: 1896327
 ## X-License: MIT
 ## X-Copyright: Copyright (C) 2026 Baz Studios LLC
 ## X-Website: https://github.com/BazAddons/BazUI

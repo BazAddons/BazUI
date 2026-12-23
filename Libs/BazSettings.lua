@@ -5176,16 +5176,26 @@ function BazUI:CreateWindowResizeGrip(target, opts)
     grip:SetFrameLevel((opts.above or parent):GetFrameLevel() + 4)
     grip:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -5, 5)
     grip:EnableMouse(true)
+    local strokes = {}
     for i = 1, 3 do
         for j = 0, 1 do
             local bar = grip:CreateTexture(nil, "ARTWORK", nil, j)
             bar:SetSize(7 * i, 2)
-            bar:SetPoint("CENTER", grip, "BOTTOMRIGHT", -3 - 3 * i, 3 + 3 * i + j)
-            bar:SetRotation(math.pi / 4)
+            strokes[#strokes + 1] = { bar, 3 + 3 * i, 3 + 3 * i + j }
             if j == 0 then bar:SetColorTexture(.09, .05, .02, 1)
             else bar:SetColorTexture(1, .81, .47, 1) end
         end
     end
+    function grip:SetResizeFromLeft(left)
+        self.fromLeft = left
+        local sign = left and -1 or 1
+        for _, stroke in ipairs(strokes) do
+            stroke[1]:ClearAllPoints()
+            stroke[1]:SetPoint("CENTER", self, left and "BOTTOMLEFT" or "BOTTOMRIGHT", -sign * stroke[2], stroke[3])
+            stroke[1]:SetRotation(sign * math.pi / 4)
+        end
+    end
+    grip:SetResizeFromLeft(false)
     -- Measure from the cursor's actual starting point inside the grip.
     -- Starting native sizing at an inset grip can move the window edge
     -- immediately, even while the cursor is stationary.
@@ -5195,7 +5205,8 @@ function BazUI:CreateWindowResizeGrip(target, opts)
         local x, y = GetCursorPosition()
         if x == sizing.lastX and y == sizing.lastY then return end
         sizing.lastX, sizing.lastY = x, y
-        local width = math.max(sizing.minW, math.min(sizing.maxW, sizing.width + (x - sizing.x) / sizing.scale))
+        local dx = grip.fromLeft and sizing.x - x or x - sizing.x
+        local width = math.max(sizing.minW, math.min(sizing.maxW, sizing.width + dx / sizing.scale))
         local height = math.max(sizing.minH, math.min(sizing.maxH, sizing.height - (y - sizing.y) / sizing.scale))
         if opts.snapSize then
             width, height = opts.snapSize(target, width, height)
@@ -5209,7 +5220,11 @@ function BazUI:CreateWindowResizeGrip(target, opts)
         if not sizing.anchored then
             sizing.anchored = true
             target:ClearAllPoints()
-            target:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", sizing.left, sizing.top)
+            if grip.fromLeft then
+                target:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", sizing.left + sizing.width, sizing.top)
+            else
+                target:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", sizing.left, sizing.top)
+            end
         end
         target:SetSize(width, height)
     end
@@ -5324,25 +5339,32 @@ end
 -- The title strip occupies the native top edge and corners. For a
 -- titleless Game frame, mirror the actual lower trim into those three
 -- pieces. The bottom edge and both sides keep the same native art.
-local function MirrorGameFramePiece(top, bottom)
+local function MirrorGameFramePiece(top, bottom, shadow)
     top:SetAtlas(bottom:GetAtlas(), true)
     local ulx, uly, llx, lly, urx, ury, lrx, lry = bottom:GetTexCoord()
-    top:SetTexCoord(llx, lly, ulx, uly, lrx, lry, urx, ury)
+    -- Omit the lower drop shadow when flipping the trim. Shorten the
+    -- destination by the same amount to preserve the bevel's scale.
+    local height = bottom:GetHeight()
+    local cut = shadow / height
+    top:SetTexCoord(llx, lly + (uly - lly) * cut, ulx, uly,
+        lrx, lry + (ury - lry) * cut, urx, ury)
+    top:SetHeight(height - shadow)
 end
 
 local function SetGameFrameTitleBar(game, titled)
     if game.bazTitleBar == titled then return end
     NineSliceUtil.ApplyLayoutByName(game, "ButtonFrameTemplateNoPortrait")
     if not titled then
-        MirrorGameFramePiece(game.TopLeftCorner, game.BottomLeftCorner)
-        MirrorGameFramePiece(game.TopRightCorner, game.BottomRightCorner)
-        MirrorGameFramePiece(game.TopEdge, game.BottomEdge)
         local _, _, _, left, bottom = game.BottomLeftCorner:GetPoint()
+        local shadow = math.max(0, -(bottom or 0))
+        MirrorGameFramePiece(game.TopLeftCorner, game.BottomLeftCorner, shadow)
+        MirrorGameFramePiece(game.TopRightCorner, game.BottomRightCorner, shadow)
+        MirrorGameFramePiece(game.TopEdge, game.BottomEdge, shadow)
         game.TopLeftCorner:ClearAllPoints()
-        game.TopLeftCorner:SetPoint("TOPLEFT", game, "TOPLEFT", left or 0, -(bottom or 0))
-        local _, _, _, right, bottom = game.BottomRightCorner:GetPoint()
+        game.TopLeftCorner:SetPoint("TOPLEFT", game, "TOPLEFT", left or 0, 0)
+        local _, _, _, right = game.BottomRightCorner:GetPoint()
         game.TopRightCorner:ClearAllPoints()
-        game.TopRightCorner:SetPoint("TOPRIGHT", game, "TOPRIGHT", right or 0, -(bottom or 0))
+        game.TopRightCorner:SetPoint("TOPRIGHT", game, "TOPRIGHT", right or 0, 0)
     end
     game.bazTitleBar = titled
 end
