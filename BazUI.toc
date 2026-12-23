@@ -1,0 +1,44 @@
+## Interface: 16001
+## Title: BazUI
+## Notes: A unified window for your character and game panels.
+## Author: Baz4k
+## Version: 001
+## X-License: MIT
+## X-Copyright: Copyright (C) 2026 Baz Studios LLC
+## X-Website: https://github.com/BazAddons/BazUI
+## Category: Interface Enhancements
+## Dependencies: QuestieDB
+## SavedVariables: BazUIWindowDB, BazErrorsDB
+## SavedVariablesPerCharacter: BazUIGuildHistory
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+
+Libs/BazSettings.lua
+Libs/BazLauncher.lua
+Libs/BazShared.lua
+Libs/BazSkin.lua
+Libs/BazHost.lua
+Libs/BazJournal.lua
+Core.lua
+Window.lua
+Original.lua
+Panels.lua
+ClickActions.lua
+CharacterModes.lua
+Character.lua
+Spellbook.lua
+Professions.lua
+Quests.lua
+Collections.lua
+GuildHistory.lua
+Guild.lua
+SocialTools.lua
+Finder.lua
+Social.lua
+Legacy.lua
+Calendar.lua
+MacroIconNames.lua
+Utilities.lua
+Talents.lua
+Tabs.lua
+Options.lua
+Navigation.lua

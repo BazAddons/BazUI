@@ -1,0 +1,19 @@
+package-as: BazUI
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+required-dependencies:
+  - questiedb
+
+ignore:
+  - .git
+  - .github
+  - .gitignore
+  - .gitattributes
+  - .pkgmeta
+  - .release
+  - tests
+  - README.md
+  - CHANGELOG.md
