@@ -52,22 +52,14 @@ Skin.colors = {
     danger    = { 0.85, 0.30, 0.30, 1.00 },
 }
 
--- Use Blizzard's neutral shading for tinted fills. Older clients may
--- only have the green health bar, which needs desaturation first.
-local function FindBarAtlas(name)
-    local getAtlas = C_Texture and C_Texture.GetAtlasInfo
-    if not getAtlas then return end
-    if getAtlas(name .. "-c60") then return name .. "-c60" end
-    if getAtlas(name) then return name end
-end
-local healthName = "UI-HUD-UnitFrame-Player-PortraitOn-Bar-Health"
-local neutralAtlas = FindBarAtlas(healthName .. "-Status")
-local healthAtlas = neutralAtlas or FindBarAtlas(healthName)
-Skin.STATUSBAR = healthAtlas or "Interface\\TargetingFrame\\UI-StatusBar"
+-- Full-bleed grayscale art so the fill and its spark share a single edge.
+Skin.STATUSBAR_SCUFFED = "Interface\\AddOns\\" .. addonName .. "\\Skin\\Assets\\BazFill.tga"
+Skin.STATUSBAR_POLISHED = "Interface\\AddOns\\" .. addonName .. "\\Skin\\Assets\\BazPolished.tga"
+Skin.STATUSBAR = Skin.STATUSBAR_POLISHED
 
 function Skin.ApplyBarTexture(bar)
     bar:SetStatusBarTexture(Skin.STATUSBAR)
-    if healthAtlas then bar:SetStatusBarDesaturated(not neutralAtlas) end
+    bar:SetStatusBarDesaturated(false)
 end
 
 ---------------------------------------------------------------------------
@@ -84,6 +76,12 @@ Skin.BORDER = {
     { thickness = 1, color = { 0.55, 0.43, 0.25, 1 }, accent = true },
     { thickness = 2, color = { 0, 0, 0, 0.75 } },
 }
+-- Narrow bars keep the full gold accent with half a UI unit of dark trim on either side.
+Skin.BAR_BORDER = {
+    { thickness = .5, color = Skin.BORDER[1].color },
+    Skin.BORDER[2],
+    { thickness = .5, color = Skin.BORDER[3].color },
+}
 Skin.FILL = { 0.04, 0.035, 0.03 }
 -- The accent band's color, and brighter, for something lit up.
 Skin.ACCENT, Skin.ACCENT_LIT = { 0.55, 0.43, 0.25 }, { 0.85, 0.66, 0.38 }
@@ -91,9 +89,9 @@ Skin.ACCENT, Skin.ACCENT_LIT = { 0.55, 0.43, 0.25 }, { 0.85, 0.66, 0.38 }
 Skin.CHAMFER = 6
 
 -- How far the border reaches in: where whatever it frames should start.
-function Skin.BorderThickness(scale)
+function Skin.BorderThickness(scale, bands)
     local total = 0
-    for _, band in ipairs(Skin.BORDER) do total = total + band.thickness end
+    for _, band in ipairs(bands or Skin.BORDER) do total = total + band.thickness end
     return total * (scale or 1)
 end
 
@@ -297,23 +295,18 @@ function Skin.CreateProgressBar(parent,width,opts)
     opts = opts or {}
     local thin = opts.thin
     local height = opts.height or (thin and 12 or 30)
-    local inset = thin and 3 or 5
+    local inset = Skin.BorderThickness(1, Skin.BAR_BORDER)
     assert(width>2*inset and height>2*inset,"Progress bar too small")
     local track = width - 2 * inset
     local bar = CreateFrame("Frame", nil, parent)
     bar:SetSize(width, height)
 
     bar.border = Skin.CreateBorder(bar, {
-        chamfer = 5, scale = thin and .55 or 1, fill = {.035,.02,.055}, fillAlpha = 1,
+        chamfer = 2, bands = Skin.BAR_BORDER, fill = {.035,.02,.055}, fillAlpha = 1,
     })
     local function Segment(r,g,b)
         local tex = bar:CreateTexture(nil,"BORDER")
-        if healthAtlas then
-            tex:SetAtlas(healthAtlas)
-            tex:SetDesaturated(not neutralAtlas)
-        else
-            tex:SetTexture(Skin.STATUSBAR)
-        end
+        tex:SetTexture(Skin.STATUSBAR, "CLAMP", "CLAMP", "LINEAR")
         tex:SetVertexColor(r,g,b)
         tex:SetHeight(height-2*inset)
         return tex

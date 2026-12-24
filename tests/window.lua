@@ -72,8 +72,8 @@ assert(window.activeTab == "character" and window.pages.character:IsShown())
 assert(f.TitleText:GetText() == "Character")
 local sheet = window.pages.character
 local xp = sheet.stage.xp
-assert(xp.border.chamfer == 5 and xp:GetHeight() == 30)
-local track = xp:GetWidth() - 10
+assert(xp.border.chamfer == 2 and xp.border:Draw() == 2 and xp:GetHeight() == 30)
+local track = xp:GetWidth() - 4
 assert(xp.earned:GetWidth() == track*.3 and xp.rested:GetWidth() == track*.2)
 local originalXP, originalCap = UnitXP, UnitXPMax
 UnitXP = function() return 490 end

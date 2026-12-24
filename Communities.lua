@@ -208,8 +208,9 @@ local function ClubRow(parent,index)
         else
             icon:SetSize(38,38)
             icon:SetTexture("Interface\\Icons\\INV_Misc_TabardPVP_01")
-            if item.avatar and item.kind and C_Club.SetAvatarTexture then
-                C_Club.SetAvatarTexture(icon,item.avatar,item.kind)
+            -- SetAvatarTexture is protected. Keep the generic tabard and
+            -- community ring without triggering a blocked action on refresh.
+            if item.avatar and item.kind then
                 ring:SetAtlas(item.kind==Enum.ClubType.BattleNet and "communities-ring-blue" or "communities-ring-gold")
                 ring:Show()
             end
@@ -461,7 +462,11 @@ function private.BuildCommunities(page,chatGuild)
         local text=Safe(m.content)
         if Safe(m.destroyed) then text="[Message deleted]" end
         if not text then return end
-        records[key]={key=key,epoch=epoch,position=pos,author=author and Safe(author.name) or "Unknown",text=text}
+        local name=author and Safe(author.name) or "Unknown"
+        local old=records[key]
+        if old and old.author==name and old.text==text then return end
+        records[key]={key=key,epoch=epoch,position=pos,author=name,text=text}
+        return true
     end
     local function Newest(s)
         local ranges=Array(C_Club.GetMessageRanges(s.club,s.stream))
@@ -711,12 +716,22 @@ function private.BuildCommunities(page,chatGuild)
             -- The server may still respond after the retry prompt appears.
             if session.waiting or not session.cursor then Receive() end
         else
-            -- The active stream is authoritative. Re-read its latest range without appending echoes.
-            local newest=Newest(session)
-            if newest then
-                for _,m in ipairs(Array(C_Club.GetMessagesBefore(club,stream,newest,100))) do Add(m) end
-                if next(records) then Render() end
-            end
+            -- Opening a stream can replay many updates in one frame.
+            -- Read the final state once. Never repaint a different session.
+            local s=session
+            if s.pending then return end
+            s.pending=true
+            C_Timer.After(.05,function()
+                s.pending=nil
+                if s~=session or not Current() then return end
+                local newest=Newest(s)
+                if not newest then return end
+                local changed=false
+                for _,m in ipairs(Array(C_Club.GetMessagesBefore(club,stream,newest,100))) do
+                    if Add(m) then changed=true end
+                end
+                if changed then Render() end
+            end)
         end
     end)
     return area

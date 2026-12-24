@@ -429,12 +429,13 @@ do
     end
     local focused,requests,sentMessage=0,0,nil
     local ready=false
-    local groups={{clubId=50,name="Guild",memberCount=24},{clubId=60,name="Community",memberCount=12}}
+    local groups={{clubId=50,name="Guild",memberCount=24},{clubId=60,name="Community",memberCount=12,avatarId=22,clubType=1}}
     local function message(club,stream,i)
         -- Consecutive server positions sharing the same microsecond.
         return {messageId={epoch=1798061720015000,position=149020488149535+i},author={name="Friend"},
             content=("Club %d channel %d message %d"):format(club,stream,i)}
     end
+    C_Club.SetAvatarTexture=function() error("protected avatar API") end
     C_Club.GetSubscribedClubs=function() assert(not locked);return groups end
     C_Club.GetStreams=function(club) return {{streamId=1,name="General",streamType=0},{streamId=2,name="Off-topic",streamType=4}} end
     C_Club.IsSubscribedToStream=function() return true end
@@ -577,16 +578,20 @@ do
     assert(c.memberList.scroll:IsVisible() and c.search:IsVisible())
     selectChannel(1)
     assert(c.input:IsVisible() and c.input:GetText()=="" and focused==1 and c.stream==1)
-    local count=60
+    local count,reads=60,0
     C_Club.GetMessagesBefore=function(club,stream)
+        reads=reads+1
         local lines={}
         for i=1,count do lines[i]=message(club,stream,i) end
         return lines
     end
-    TestFire("CLUB_MESSAGE_ADDED",60,1)
+    for i=1,50 do TestFire("CLUB_MESSAGE_ADDED",60,1) end
+    TestAdvance(.1)
+    assert(reads==1,"a burst should read the stream once")
     c.log:SetScrollOffset(6)
     count=61
     TestFire("CLUB_MESSAGE_ADDED",60,1)
+    TestAdvance(.1)
     assert(c.log:GetScrollOffset()==7 and c.latest:IsVisible())
     c.latest.scripts.OnClick()
     assert(c.log:GetScrollOffset()==0 and not c.latest:IsVisible())

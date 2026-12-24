@@ -1,3 +1,8 @@
+# BazUI v004
+
+- Guild and community chat now combine repeated history updates into one refresh. Fixed a blocked action when showing community icons.
+- Includes updated BazLib bar textures.
+
 # BazUI v003
 
 - Open Guild > Chat to switch between guild and community channels, read history and see members. Guild messages appear in green.
