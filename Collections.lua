@@ -332,8 +332,8 @@ local function Preview(page,e)
     -- Uncollected mounts can use the space normally reserved for the buttons.
     local scroll=page.infoScroll
     scroll:ClearAllPoints()
-    scroll:SetPoint("TOPLEFT",page.tab.id=="looks" and page.dressing or page.creature,"BOTTOMLEFT",0,-9)
-    scroll:SetPoint("BOTTOMLEFT",scroll:GetParent(),"BOTTOMLEFT",13,hint and 10 or 68)
+    scroll:SetPoint("TOP",page.tab.id=="looks" and page.dressing or page.creature,"BOTTOM",0,-9)
+    scroll:SetPoint("BOTTOM",scroll:GetParent(),"BOTTOM",0,hint and 10 or 68)
     local height=2+page.info:GetStringHeight()
     page.sourceBox:SetShown(hint~=nil)
     if hint then

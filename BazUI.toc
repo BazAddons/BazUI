@@ -2,7 +2,7 @@
 ## Title: BazUI
 ## Notes: A unified window for your character and game panels.
 ## Author: Baz4k
-## Version: 002
+## Version: 003
 ## X-Curse-Project-ID: 1896327
 ## X-License: MIT
 ## X-Copyright: Copyright (C) 2026 Baz Studios LLC
@@ -31,6 +31,7 @@ Professions.lua
 Quests.lua
 Collections.lua
 GuildHistory.lua
+Communities.lua
 Guild.lua
 SocialTools.lua
 Finder.lua

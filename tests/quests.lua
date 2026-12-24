@@ -66,6 +66,16 @@ local function find(value)
             or (r.location and r.location:IsShown() and r.location:GetText()==value)) then return r end
     end
 end
+local oldTag,oldAtlas,oldTexture=log.GetQuestTagInfo,QuestUtils_GetQuestTagAtlas,C_Texture.GetAtlasInfo
+local dungeonID=Enum.QuestTag and Enum.QuestTag.Dungeon or 81
+function log.GetQuestTagInfo(id)
+    if id==2 then return {tagID=dungeonID,tagName="Dungeon"} end
+end
+function QuestUtils_GetQuestTagAtlas(tag) assert(tag==dungeonID); return "DungeonSpiral" end
+function C_Texture.GetAtlasInfo(name)
+    if name=="DungeonSpiral" then return {} end
+    return oldTexture(name)
+end
 assert(not BazQuest)
 host:OpenQuestJournal(2)
 assert(page.pendingQuest==2)
@@ -96,7 +106,31 @@ for _,tab in ipairs(sides.order) do
 end
 assert(find("Cook stew") and find("Description 1"))
 assert(page.detail.paper.atlas=="QuestDetailsBackgrounds")
-assert(page.detail.rows[1].title:IsShown() and page.detail.rows[1].rule:IsShown())
+local titleRow=page.detail.rows[1]
+assert(titleRow.title:GetText()=="Westfall Stew")
+assert(titleRow.dungeon:IsShown() and titleRow.dungeon.atlas=="DungeonSpiral")
+local _,parent,anchor,_,offsetY=titleRow.dungeon:GetPoint()
+assert(parent==titleRow and anchor=="CENTER" and offsetY==2)
+assert(page.list.rows[1].name:GetText()=="|A:DungeonSpiral:16:16|a Westfall Stew")
+log.GetQuestTagInfo,QuestUtils_GetQuestTagAtlas,C_Texture.GetAtlasInfo=oldTag,oldAtlas,oldTexture
+page:Refresh()
+assert(titleRow.title:GetText()=="Westfall Stew" and page.list.rows[1].name:GetText()=="Westfall Stew")
+assert(titleRow.title:IsShown() and not titleRow.rule:IsShown())
+assert(titleRow.title:GetPoint()=="CENTER" and titleRow.title.justifyH=="CENTER")
+assert(not titleRow.dungeon:IsShown())
+local pieces=titleRow.titleBar
+assert(#pieces==9 and titleRow:GetHeight()>=40)
+pieces:SetHeight(64)
+for i,piece in ipairs(pieces) do
+    assert(piece:IsShown() and piece:GetHeight()==(i>=4 and i<=6 and 28 or 18))
+    assert(piece.coords[3]<piece.coords[4])
+    if i>3 then
+        assert(select(2,piece:GetPoint())==pieces[i-3])
+        assert(piece.coords[3]==pieces[i-3].coords[4])
+    end
+end
+pieces:SetHeight(titleRow:GetHeight())
+assert(find("Location").heading:IsShown() and find("Location").rule:IsShown())
 assert(find("Start").icon.atlas:lower():find("questnormal"))
 assert(find("Turn in").icon.atlas:lower():find("questturnin"))
 for _,row in ipairs({find("Start"),find("Turn in")}) do
@@ -147,7 +181,7 @@ find("Next Step").scripts.OnClick()
 assert(page.view=="all" and page.selected==3 and not page.track:IsShown())
 assert(not dock:IsShown() and not dock.rows[1]:IsShown())
 assert(find("Talk to the guard."))
-assert(not find("Start") and not find("Turn in"))
+assert(not find("Location") and not find("Start") and not find("Turn in"))
 assert(find("Talk to the guard.").icon:IsShown()==false)
 assert(page.zones.footer:GetText():find("1/4",1,true))
 view("remaining")

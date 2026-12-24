@@ -1,5 +1,9 @@
-# BazUI v002
+# BazUI v003
 
-- Install QuestieDB alongside BazUI, then type `/bazui` to open your character, spellbook, talents, professions, quests and collections in one window.
-- Use the eye beside the close button to open the game’s default panel for the current tab.
-- When you resize a window, the edge now follows the mouse from where you grabbed the handle.
+- Open Guild > Chat to switch between guild and community channels, read history and see members. Guild messages appear in green.
+- Browse the guild roster, ranks and event log. Alternating rows and whole-event scrolling make the log easier to read.
+- Fixed an error when loading chat messages with large IDs.
+- Quest details now have a centered title, dungeon markers and a Location section with start and turn-in points.
+- Improved recipe icons, collection previews and window borders.
+
+BazUI requires QuestieDB. Type `/bazui` to open it.

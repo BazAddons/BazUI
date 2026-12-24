@@ -3,7 +3,7 @@
 -- sync.py to copy it into each addon; never edit an addon's copy.
 -- A private, versioned copy per addon: no global singleton or required addon.
 local _, private = ...
-local Library = { version = 6 }
+local Library = { version = 7 }
 if private then private.BazSettings = Library end
 
 ---------------------------------------------------------------------------
@@ -940,11 +940,26 @@ end
 --   options.addonName, options.fontSettings (table or function)
 function Library.NewTheme(options) return DefaultTheme(options) end
 
+-- Check once at drag start. Releasing Shift before mouse-up must still
+-- finish and save the move. Pass a title frame only when its whole body
+-- receives drags. Dedicated handles and titleless objects need no bounds.
+function Library.CanMoveWindow(locked, titleFrame)
+    if not locked then return true end
+    if not IsShiftKeyDown or not IsShiftKeyDown() then return false end
+    if not titleFrame then return true end
+    local top = titleFrame:GetTop()
+    if not top then return false end
+    local _, y = GetCursorPosition()
+    local offset = top - y / titleFrame:GetEffectiveScale()
+    return offset >= 0 and offset <= 25
+end
+
 function Library:Install(host, options)
     assert(host and options and options.addonName, "BazSettings requires an addon host and name")
     if host._bazSettingsVersion then return host end
     host._bazSettingsVersion = self.version
     local BazUI = host
+    host.CanMoveWindow = Library.CanMoveWindow
     host.Skin = host.Skin or {}
     host.Skin.Theme = options.theme or DefaultTheme(options)
 
@@ -5351,6 +5366,48 @@ local function MirrorGameFramePiece(top, bottom, shadow)
     top:SetHeight(height - shadow)
 end
 
+-- The flipped drop shadow also runs along the 45-degree bevel. Split
+-- off a short trapezoid so only the outside wedge is clipped. Match
+-- vertex and UV offsets to leave the metal at its original scale.
+local function ClipTopBevel(game, top, outside, right)
+    local cut = outside + 3
+    local width, height = top:GetWidth(), top:GetHeight()
+    if not top.SetVertexOffset or cut <= 0 or cut >= width or cut >= height then return end
+    local cap = top.bazBevel
+    if not cap then
+        cap = game:CreateTexture(nil, "OVERLAY")
+        cap:SetPoint("TOPLEFT", top, "TOPLEFT")
+        top.bazBevel = cap
+    end
+    cap:SetAtlas(top:GetAtlas())
+    cap:SetSize(width, cut)
+    local ax, ay, bx, by, cx, cy, dx, dy = top:GetTexCoord()
+    local u, v = cut / width, cut / height
+    local lx, ly = ax + (bx-ax)*v, ay + (by-ay)*v
+    local rx, ry = cx + (dx-cx)*v, cy + (dy-cy)*v
+    if right then
+        cap:SetVertexOffset(3, -cut, 0)
+        cx, cy = cx + (ax-cx)*u, cy + (ay-cy)*u
+    else
+        cap:SetVertexOffset(1, cut, 0)
+        ax, ay = ax + (cx-ax)*u, ay + (cy-ay)*u
+    end
+    cap:SetTexCoord(ax, ay, lx, ly, cx, cy, rx, ry)
+    cap:Show()
+    -- Keep the native anchors and dimensions for the adjoining edges
+    -- and for compact unit frames that shorten the straight rail.
+    top:SetVertexOffset(1, 0, -cut)
+    top:SetVertexOffset(3, 0, -cut)
+    top:SetTexCoord(lx, ly, bx, by, rx, ry, dx, dy)
+end
+
+local function RestoreTopBevel(top)
+    if not top.bazBevel then return end
+    top.bazBevel:Hide()
+    top:SetVertexOffset(1, 0, 0)
+    top:SetVertexOffset(3, 0, 0)
+end
+
 local function SetGameFrameTitleBar(game, titled)
     if game.bazTitleBar == titled then return end
     NineSliceUtil.ApplyLayoutByName(game, "ButtonFrameTemplateNoPortrait")
@@ -5365,6 +5422,11 @@ local function SetGameFrameTitleBar(game, titled)
         local _, _, _, right = game.BottomRightCorner:GetPoint()
         game.TopRightCorner:ClearAllPoints()
         game.TopRightCorner:SetPoint("TOPRIGHT", game, "TOPRIGHT", right or 0, 0)
+        ClipTopBevel(game, game.TopLeftCorner, -(left or 0), false)
+        ClipTopBevel(game, game.TopRightCorner, right or 0, true)
+    else
+        RestoreTopBevel(game.TopLeftCorner)
+        RestoreTopBevel(game.TopRightCorner)
     end
     game.bazTitleBar = titled
 end
@@ -5395,8 +5457,9 @@ end
 -- the menus on native chat tabs and other in-game windows.
 function BazUI:OpenContextMenu(owner, generator)
     if not (MenuUtil and MenuUtil.CreateContextMenu) then return false end
-    MenuUtil.CreateContextMenu(owner, generator)
-    return true
+    -- Keep the success flag and expose the menu for per-addon styling.
+    local menu = MenuUtil.CreateContextMenu(owner, generator)
+    return true, menu
 end
 
 function BazUI:CreateWindowDivider(parent, edge)

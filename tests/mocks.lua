@@ -106,6 +106,8 @@ function widget:GetFrameStrata() return self.strata or "MEDIUM" end
 function widget:SetToplevel(value) self.toplevel = value end
 GameFontHighlight=CreateFont("GameFontHighlight")
 function widget:SetFontObject(font) self.fontObject = font end
+function widget:SetJustifyH(v) self.justifyH=v end
+function widget:SetTextInsets(...) self.insets={...} end
 function widget:GetChildren()
     local children = {}
     for _, frame in ipairs(TestFrames) do
@@ -146,7 +148,7 @@ function C_Texture.GetAtlasInfo(name)
     end
     if name == "UI-HUD-ActionBar-IconFrame" then return {} end
     if name == "UI-Character-Info-Title" then
-        return {file=12346,leftTexCoord=.1,rightTexCoord=.9,topTexCoord=.2,bottomTexCoord=.8,width=197,height=40}
+        return {file=12346,leftTexCoord=.1,rightTexCoord=.9,topTexCoord=.2,bottomTexCoord=.8,width=197,height=32}
     end
     if name == "Talents-inner-frame-c60" then
         return { file = 12345, leftTexCoord = .1, rightTexCoord = .9,

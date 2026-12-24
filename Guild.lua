@@ -3,10 +3,11 @@ local _, private = ...
 local host,ui = BazUI,private.Panels
 local Label=ui.Label
 local views={
-    {id="roster",title="Roster",icon="Interface\\Icons\\INV_Misc_GroupLooking"},
-    {id="info",title="Guild Information",icon="Interface\\Icons\\INV_Misc_Note_01"},
-    {id="chat",title="Guild Chat",icon="Interface\\Icons\\UI_Chat"},
-    {id="community",title="Guild Management",icon="Interface\\Icons\\INV_Misc_TabardPVP_01"},
+    {id="chat",title="Chat",icon="Interface\\Icons\\UI_Chat"},
+    {id="roster",title="Roster",icon="Interface\\Icons\\achievement_guildperk_everybodysfriend"},
+    {id="info",title="Guild Information",icon="Interface\\Icons\\inv_misc_scrollunrolled01"},
+    {id="log",title="Guild Log",icon="Interface\\Icons\\INV_Misc_Book_09"},
+    {id="management",title="Guild Management",icon="Interface\\Icons\\INV_Misc_TabardPVP_01"},
 }
 local columns={
     {"name","Member",10,174},{"level","Level",190,63},{"class","Class",258,114},
@@ -62,6 +63,70 @@ end
 
 local Button=ui.Button
 
+-- Permissions are re-read at confirmation; never send for a stale club.
+function private.CanInviteGuild()
+    if Restricted() or InCombatLockdown() or not IsInGuild() or not CanGuildInvite
+        or not CanGuildInvite() or not C_GuildInfo or not C_GuildInfo.Invite then return false end
+    if C_SocialRestrictions and C_SocialRestrictions.IsChatDisabled and C_SocialRestrictions.IsChatDisabled() then return false end
+    local id=C_Club and C_Club.GetGuildClubId and Safe(C_Club.GetGuildClubId())
+    local info=id and C_Club.GetClubInfo and Safe(C_Club.GetClubInfo(id))
+    local count=info and Safe(info.memberCount)
+    local capacity=C_Club and C_Club.GetClubCapacity and Safe(C_Club.GetClubCapacity())
+    return not (count and capacity and count>=capacity)
+end
+
+function private.MemberInvite(parent)
+    local dialog=host:CreateWindow({parent=parent,title="Invite Member",width=340,height=158,
+        style="game",strata="FULLSCREEN_DIALOG",movable=false,escape=false})
+    dialog:ClearAllPoints()
+    dialog:SetPoint("CENTER",parent,"CENTER")
+    local parchment=dialog.content:CreateTexture(nil,"BACKGROUND")
+    parchment:SetAtlas("UI-Character-Info-Stat-BG")
+    parchment:SetAllPoints(dialog.content)
+    local caption=Label(dialog,"GameFontNormal","TOPLEFT",30,-42,280)
+    caption:SetText("Character name")
+    dialog.caption=caption
+    local input=CreateFrame("EditBox",nil,dialog.content,"InputBoxTemplate")
+    input:SetSize(280,26)
+    input:SetPoint("TOP",dialog,"TOP",0,-63)
+    input:SetAutoFocus(false)
+    input:SetJustifyH("LEFT")
+    input:SetTextInsets(8,8,0,0)
+    input:SetMaxLetters(80)
+    dialog.input=input
+    local status=Label(dialog,"GameFontHighlightSmall","BOTTOM",0,44,280,"CENTER")
+    status:SetTextColor(1,.55,.38)
+    status:SetWordWrap(true)
+    local function Send()
+        if not dialog:IsVisible() or not dialog.commit then return end
+        local name=Safe(input:GetText())
+        name=name and name:match("^%s*(.-)%s*$")
+        if not name or name=="" then status:SetText("Enter a character name."); return end
+        local why=dialog.commit(name)
+        if why then status:SetText(why) else dialog:Hide() end
+    end
+    dialog.send=Button(dialog.content,"Invite",134,"BOTTOM",0,0,Send)
+    dialog.cancel=Button(dialog.content,"Cancel",134,"BOTTOM",0,0,function() dialog:Hide() end)
+    dialog.send:ClearAllPoints()
+    dialog.cancel:ClearAllPoints()
+    dialog.send:SetPoint("BOTTOM",dialog,"BOTTOM",73,15)
+    dialog.cancel:SetPoint("BOTTOM",dialog,"BOTTOM",-73,15)
+    input:SetScript("OnEnterPressed",Send)
+    input:SetScript("OnEscapePressed",function() dialog:Hide() end)
+    dialog:HookScript("OnHide",function()
+        dialog.commit=nil; input:ClearFocus(); input:SetText("")
+    end)
+    dialog:Hide()
+    function dialog:Open(commit)
+        self.commit=commit
+        status:SetText("")
+        input:SetText("")
+        self:Show()
+        input:SetFocus()
+    end
+    return dialog
+end
+
 -- Listen independently of the lazily built page. Only the guild channel is
 -- recorded, and outgoing lines appear once, when the server echoes them.
 local Cache=private.GuildHistory
@@ -81,33 +146,9 @@ local function ChatGuild()
     return name.."@"..(realm or GetRealmName())
 end
 
-listener:RegisterEvent("CHAT_MSG_GUILD")
 listener:RegisterEvent("PLAYER_GUILD_UPDATE")
-local recent,order,cursor={},{},0
-listener:SetScript("OnEvent",function(_,event,text,author,...)
-    if event=="PLAYER_GUILD_UPDATE" then
-        if not Restricted() and not IsInGuild() then BazUIGuildHistory=nil end
-        return
-    end
-    local key=ChatGuild()
-    if not key then return end
-    text,author=Safe(text),Safe(author)
-    if not text or not author or text=="" then return end
-    -- CHAT_MSG_GUILD argument 11 is unique within this session.
-    local id=select(9,...)
-    if id and id>0 then
-        if recent[id] then return end
-        cursor=cursor%128+1
-        if order[cursor] then recent[order[cursor]]=nil end
-        recent[id],order[cursor]=true,id
-    end
-    local history=History(key)
-    local now=GetServerTime()
-    local line={stamp=date("%m/%d %H:%M",now),author=author,text=text,seconds=now}
-    if Cache.IsEcho(history,line) then return end
-    Cache.Append(history,line)
-    local chat=listener.chat
-    if chat and chat:IsVisible() and chat.key==key then chat:Append(line) end
+listener:SetScript("OnEvent",function()
+    if not Restricted() and not IsInGuild() then BazUIGuildHistory=nil end
 end)
 
 local function GuildChat(page,left)
@@ -120,6 +161,7 @@ local function GuildChat(page,left)
     log:SetPoint("BOTTOMRIGHT",-35,72)
     local chatFont=host.Theme.FontObject("GameFontHighlight")
     log:SetFontObject(chatFont)
+    log:SetSpacing(5)
     log:SetJustifyH("LEFT")
     log:SetFading(false)
     log:SetMaxLines(Cache.Limit())
@@ -136,6 +178,8 @@ local function GuildChat(page,left)
     local input=CreateFrame("EditBox",nil,chat,"InputBoxTemplate")
     chat.input=input
     input:SetFontObject(chatFont)
+    input:SetJustifyH("LEFT")
+    input:SetTextInsets(8,8,0,0)
     input:SetPoint("BOTTOMLEFT",27,19)
     input:SetPoint("BOTTOMRIGHT",-136,19)
     input:SetHeight(26)
@@ -158,37 +202,81 @@ local function GuildChat(page,left)
         if not chat:IsVisible() or not key or key~=chat.key or not CanWrite() then return end
         local text=Safe(input:GetText())
         if not text or not text:find("%S") then return end
-        chat:SendGuildMessage(text)
+        if text:match("^%s*/clear%s*$") then
+            chat:ClearChat()
+            input:SetText("")
+            return
+        end
+        if not chat:SendGuildMessage(text) then return end
         input:SetText("")
         log:ScrollToBottom()
     end
     input:SetScript("OnEnterPressed",Send)
     chat.send=Button(chat,"Send",102,"BOTTOMRIGHT",-20,20,Send)
-    chat.clear=Button(chat,"Clear history",146,"TOPRIGHT",-20,-15,function(self)
-        if not chat.key or chat.key~=ChatGuild() then return end
-        if not self.confirm then
-            self.confirm=true
-            self:SetText("Confirm clear")
-            C_Timer.After(4,function() self.confirm=nil; self:SetText("Clear history") end)
-            return
-        end
-        self.confirm=nil
-        self:SetText("Clear history")
-        chat:StopHistory()
-        BazUIGuildHistory={guild=chat.key,lines={},cleared=GetServerTime()}
-        chat:Refresh(true)
-    end)
-    local function Format(line)
+    function chat:ClearChat()
+        if not self.key or self.key~=ChatGuild() then return end
+        self:StopHistory()
+        BazUIGuildHistory={guild=self.key,lines={},cleared=GetServerTime()}
+        self:Refresh(true)
+    end
+    local function IconControl(title,description,atlas,x,fn,pushed)
+        local button=CreateFrame("Button",nil,chat)
+        button:SetSize(28,28)
+        button:SetPoint("TOPRIGHT",x,-13)
+        local art=button:CreateTexture(nil,"ARTWORK")
+        art:SetAllPoints()
+        art:SetAtlas(atlas)
+        button:SetScript("OnEnter",function(self)
+            art:SetVertexColor(1,1,1)
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            GameTooltip:SetText(title)
+            GameTooltip:AddLine(description,1,1,1,true)
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave",function()
+            art:SetVertexColor(.9,.86,.76)
+            GameTooltip:Hide()
+        end)
+        button:SetScript("OnMouseDown",function()
+            if pushed then art:SetAtlas(pushed) end
+            art:SetAlpha(.7)
+        end)
+        button:SetScript("OnMouseUp",function()
+            if pushed then art:SetAtlas(atlas) end
+            art:SetAlpha(1)
+        end)
+        button:SetScript("OnClick",fn)
+        button.art=art
+        art:SetVertexColor(.9,.86,.76)
+        return button
+    end
+    chat.clear=IconControl("Clear Chat","Clear only BazUI's local guild chat. The server history is unchanged.",
+        "bags-button-autosort-up",-20,function() chat:ClearChat() end,"bags-button-autosort-down")
+    chat.sync=IconControl("Sync Server Chat","Restore available guild messages from the server.",
+        "UI-RefreshButton",-58,function()
+            if chat:RestoreServerHistory() then
+                chat:Refresh()
+                log:ScrollToBottom()
+            else
+                GameTooltip:SetOwner(chat.sync,"ANCHOR_TOP")
+                GameTooltip:SetText("Server history unavailable.")
+                GameTooltip:Show()
+            end
+        end)
+    local function Format(line,today)
         local name=line.author
         if GetPlayerLink and name~="Unknown" then name=GetPlayerLink(name,name,nil,"GUILD") end
-        return "|cffaaa394"..line.stamp.."|r  |cffffd480"..name.."|r  "..line.text
+        local stamp=line.stamp
+        if #stamp>5 and stamp:sub(1,5)==today then stamp=stamp:sub(7) end
+        return "|cff958e81"..stamp.."|r   |cffffd480"..name..":|r  "..line.text
             ..(line.edited and " |cffaaa394(edited)|r" or "")
     end
-    function chat:Append(line)
+    local function Today() return date("%m/%d",GetServerTime()) end
+    function chat:Append(line,today)
         empty:Hide()
-        log:AddMessage(Format(line),.35,1,.42,line)
+        log:AddMessage(Format(line,today or Today()),.56,.95,.61,line)
     end
-    local latest=Button(chat,"Latest",100,"TOPRIGHT",-176,-15,function() log:ScrollToBottom() end)
+    local latest=Button(chat,"Latest",100,"TOPRIGHT",-96,-15,function() log:ScrollToBottom() end)
     latest:Hide()
     Cache.Attach(chat,ChatGuild)
     function chat:DisplayHistory(history,expand)
@@ -210,7 +298,8 @@ local function GuildChat(page,left)
         self.painting=true
         log:Clear()
         empty:SetShown(count==0)
-        for i=math.max(1,count-visible+1),count do self:Append(LineAt(history,i)) end
+        local today=Today()
+        for i=math.max(1,count-visible+1),count do self:Append(LineAt(history,i),today) end
         log:SetScrollOffset(offset)
         latest:SetShown(offset>0)
         self.painting=nil
@@ -225,10 +314,11 @@ local function GuildChat(page,left)
         local history=History(chat.key)
         -- Offsets count from the newest message. Prepending keeps the reader
         -- on the same line, including after a new message wraps the buffer.
+        local today=Today()
         local older=#history.lines-shown
         for i=older,math.max(1,older-PAGE_SIZE+1),-1 do
             local line=LineAt(history,i)
-            frame:BackFillMessage(Format(line),.35,1,.42,line)
+            frame:BackFillMessage(Format(line,today),.56,.95,.61,line)
         end
         chat:MoreHistory(older==0)
     end)
@@ -239,11 +329,10 @@ local function GuildChat(page,left)
         self.send:SetEnabled(not not write)
         self.send:SetText(write and "Send" or "Read only")
         self.clear:SetEnabled(key~=nil)
+        self.sync:SetEnabled(key~=nil)
         if key~=self.key then
             input:SetText("")
             input:ClearFocus()
-            self.clear.confirm=nil
-            self.clear:SetText("Clear history")
         end
         if force or key~=self.key then
             self.key=key
@@ -251,12 +340,17 @@ local function GuildChat(page,left)
             local history=key and History(key)
             local count=history and #history.lines or 0
             empty:SetShown(count==0)
-            for i=math.max(1,count-PAGE_SIZE+1),count do self:Append(LineAt(history,i)) end
+            local today=Today()
+            for i=math.max(1,count-PAGE_SIZE+1),count do self:Append(LineAt(history,i),today) end
             log:ScrollToBottom()
             latest:Hide()
         end
         self:SyncHistory()
-        empty:SetText(key and "No guild messages yet." or page.reason or "Guild chat is unavailable.")
+        write=write and self:UsesServerHistory(key)
+        input:SetEnabled(not not write)
+        self.send:SetEnabled(not not write)
+        self.send:SetText(write and "Send" or "Read only")
+        empty:SetText(key and (self:UsesServerHistory(key) and "No guild messages yet." or "Server history unavailable. Click Sync to retry.") or page.reason or "Guild chat is unavailable.")
     end
     host:OnSettingChanged(function(key)
         if key=="guildHistoryLimit" or key=="*" then
@@ -267,15 +361,129 @@ local function GuildChat(page,left)
     chat:SetScript("OnHide",function(self)
         self:StopHistory()
         input:ClearFocus()
-        self.clear.confirm=nil
-        self.clear:SetText("Clear history")
     end)
     return chat
 end
 
+-- Guild event log uses the same read-only events and strings as the native
+-- Guild Information log, without moving its protected Communities frame.
+local function GuildLog(page)
+    local area=ui.Panel(page,page)
+    Label(area,"GameFontNormalLarge","TOPLEFT",20,-17,280):SetText("Guild Log")
+    local log,body,bar=ui.Scroll(area,1,74,20,8)
+    log:ClearAllPoints()
+    log:SetPoint("TOPLEFT",16,-74)
+    log.lines,log.rows={},{}
+    local height,visible=22,1
+    function bar:GetIntervalRange() return math.max(0,#log.lines-visible) end
+    bar:SetInterpolateScroll(false)
+    bar:EnableSnapToInterval()
+    local function DrawRows()
+        local offset=math.floor((log:GetVerticalScroll() or 0)/height+.5)
+        offset=math.max(0,math.min(offset,bar:GetIntervalRange()))
+        for i,row in ipairs(log.rows) do
+            local index=offset+i
+            local msg=i<=visible and log.lines[index]
+            row:SetShown(not not msg)
+            if msg then
+                row:SetPoint("TOPLEFT",0,-(index-1)*height)
+                row:SetSize(body:GetWidth(),height)
+                row.text:SetWidth(body:GetWidth()-20)
+                row.text:SetText(msg)
+                row.shade:SetShown(index%2==0)
+            end
+        end
+    end
+    local measure=Label(area,"GameFontHighlight","TOPLEFT",0,0,1)
+    measure:SetWordWrap(true)
+    measure:Hide()
+    local function LayoutRows()
+        local width=area:GetWidth()-46
+        if width<=20 or area:GetHeight()<116 then return end
+        -- Use a common pitch so even a wrapped event fits a complete scroll step.
+        measure:SetWidth(width-20)
+        height=22
+        for _,msg in ipairs(log.lines) do
+            measure:SetText(msg)
+            height=math.max(height,math.ceil(measure:GetStringHeight())+8)
+        end
+        visible=math.max(1,math.floor((area:GetHeight()-94)/height))
+        log:SetSize(width,visible*height)
+        log:SetPanExtent(height)
+        body:SetSize(width,math.max(1,#log.lines*height))
+        for i=#log.rows+1,visible do
+            local row=CreateFrame("Frame",nil,body)
+            row.shade=row:CreateTexture(nil,"BACKGROUND")
+            row.shade:SetAllPoints()
+            row.shade:SetColorTexture(1,.85,.65,.055)
+            row.text=Label(row,"GameFontHighlight","LEFT",10,0,width-20)
+            row.text:SetWordWrap(true)
+            row.text:SetTextColor(1,.94,.8)
+            log.rows[i]=row
+        end
+        log:SetVerticalScroll(bar:GetIntervalRange()*height)
+        DrawRows()
+    end
+    log:HookScript("OnVerticalScroll",DrawRows)
+    area:HookScript("OnSizeChanged",LayoutRows)
+    local empty=Label(area,"GameFontHighlight","CENTER",0,0,640,"CENTER")
+    area.log=log
+    local function Available()
+        return not Restricted() and IsInGuild() and GetNumGuildEvents and GetGuildEventInfo
+    end
+    local function Paint()
+        log.lines={}
+        if not Available() then
+            LayoutRows()
+            empty:SetText("Guild log is unavailable.")
+            empty:Show()
+            return
+        end
+        local count=Safe(GetNumGuildEvents()) or 0
+        local emitted=0
+        local args={invite=2,join=1,promote=3,demote=3,remove=2,quit=1}
+        for i=count,1,-1 do
+            local kind,a,b,rank,year,month,day,hour=GetGuildEventInfo(i)
+            kind,a,b,rank=Safe(kind),Safe(a),Safe(b),Safe(rank)
+            local size=args[kind]
+            local template=size and _G["GUILDEVENT_TYPE_"..kind:upper()]
+            if template then
+                local values={a or UNKNOWN or "Unknown",b or UNKNOWN or "Unknown",rank or UNKNOWN or "Unknown"}
+                local msg=template:format(unpack(values,1,size))
+                year,month,day,hour=Safe(year),Safe(month),Safe(day),Safe(hour)
+                if year and month and day and hour and TimeUtil and TimeUtil.GetRecentTimeDate and GUILD_BANK_LOG_TIME then
+                    msg=msg..GUILD_BANK_LOG_TIME:format(TimeUtil.GetRecentTimeDate(year,month,day,hour))
+                end
+                emitted=emitted+1
+                log.lines[emitted]=msg
+            end
+        end
+        empty:SetText("No guild events to display.")
+        empty:SetShown(emitted==0)
+        LayoutRows()
+    end
+    function area:Refresh()
+        Paint()
+        if Available() and QueryGuildEventLog then QueryGuildEventLog() end
+    end
+    area.refresh=Button(area,"Refresh",110,"TOPRIGHT",-20,-15,function() area:Refresh() end)
+    area:RegisterEvent("GUILD_EVENT_LOG_UPDATE")
+    area:RegisterEvent("PLAYER_GUILD_UPDATE")
+    area:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
+    area:SetScript("OnEvent",function(self)
+        if self:IsVisible() then Paint() end
+    end)
+    return area
+end
+
 -- Communities initializes protected avatars. Let Blizzard own its entire
 -- window, including visibility and layout, through the native micro button.
-local function GuildWorkspace(page,left,right)
+local function CanManageGuild()
+    return not Restricted() and IsInGuild() and
+        not not ((IsGuildLeader and IsGuildLeader()) or (C_GuildInfo and C_GuildInfo.IsGuildOfficer and C_GuildInfo.IsGuildOfficer()))
+end
+
+local function GuildWorkspace(page)
     local area=ui.Panel(page,page)
     Label(area,"GameFontNormalLarge","TOP",0,-17,480,"CENTER"):SetText("Guild Management")
     Label(area,"GameFontHighlight","CENTER",0,42,660,"CENTER"):SetText(
@@ -287,7 +495,7 @@ local function GuildWorkspace(page,left,right)
         if Visible() and not InCombatLockdown() then host.Window:Hide() end
     end
     function page:GuildClick(mouse)
-        if mouse~="LeftButton" or InCombatLockdown() or Visible() or DISALLOW_FRAME_TOGGLING
+        if not CanManageGuild() or mouse~="LeftButton" or InCombatLockdown() or Visible() or DISALLOW_FRAME_TOGGLING
             or not GuildMicroButton or not GuildMicroButton:IsEnabled()
             or (KeybindFrames_InQuickKeybindMode and KeybindFrames_InQuickKeybindMode()) then return end
         return "click",GuildMicroButton,function() self:OpenSeparate() end
@@ -297,11 +505,8 @@ local function GuildWorkspace(page,left,right)
     private.BindClick(b,function(_,mouse) return page:GuildClick(mouse) end)
     page.management=b
     function page:ShowWorkspace(show)
-        left:SetShown(not show)
-        right:SetShown(not show)
-        self.divider:SetShown(not show)
         area:SetShown(show)
-        if show then b:SetEnabled(not InCombatLockdown()) end
+        if show then b:SetEnabled(CanManageGuild() and not InCombatLockdown()) end
     end
 end
 
@@ -329,27 +534,102 @@ local function Banner(parent)
     return flag
 end
 
+local function BuildDetails(page,right)
+    local width=398
+    local body=page.detailBody
+    page.blocks={}
+    for i=1,3 do
+        local section=CreateFrame("Frame",nil,body)
+        section:SetSize(width,40)
+        private.CharacterTitle(section,width,0,0)
+        local title=Label(section,"GameFontHighlight","CENTER",0,1,width-50,"CENTER")
+        local text=Label(section,"GameFontHighlight","TOP",0,-48,width-24,"CENTER")
+        text:SetWordWrap(true)
+        text:SetSpacing(4)
+        page.blocks[i]={frame=section,title=title,text=text}
+    end
+    local card=CreateFrame("Frame",nil,body)
+    card:SetSize(width,150)
+    private.EquipmentInset(card)
+    page.profile=card
+    local icon=card:CreateTexture(nil,"ARTWORK")
+    icon:SetSize(44,44)
+    icon:SetPoint("TOPLEFT",18,-16)
+    card.icon=icon
+    card.name=Label(card,"GameFontNormalLarge","TOPLEFT",76,-18,302)
+    card.class=Label(card,"GameFontHighlight","TOPLEFT",76,-42,302)
+    local rule=card:CreateTexture(nil,"BORDER")
+    rule:SetColorTexture(.72,.52,.22,.45)
+    rule:SetPoint("TOPLEFT",16,-73)
+    rule:SetSize(width-32,1)
+    card.values={}
+    for i,key in ipairs({"Guild rank","Status","Location"}) do
+        local y=-83-(i-1)*20
+        Label(card,"GameFontNormal","TOPLEFT",18,y,100):SetText(key)
+        card.values[i]=Label(card,"GameFontHighlight","TOPRIGHT",-18,y,254,"RIGHT")
+    end
+    page.detailDivider=host:CreateWindowDivider(right,host.Window.frame.NineSlice.TopEdge)
+    page.detailDivider:SetPoint("LEFT",right,"BOTTOMLEFT",0,56)
+    page.detailDivider:SetPoint("RIGHT",right,"BOTTOMRIGHT",0,56)
+end
+
+local function Profile(card,m)
+    local coords=m.file and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[m.file]
+    if coords then
+        card.icon:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
+        card.icon:SetTexCoord(unpack(coords))
+    else
+        card.icon:SetTexture("Interface\\Icons\\INV_Misc_GroupLooking")
+        card.icon:SetTexCoord(0,1,0,1)
+    end
+    local color=m.file and RAID_CLASS_COLORS and RAID_CLASS_COLORS[m.file]
+    card.name:SetText(m.name)
+    if color then card.name:SetTextColor(color.r,color.g,color.b)
+    else card.name:SetTextColor(1,.82,0) end
+    local level=m.level>0 and ("Level %d"):format(m.level) or ""
+    card.class:SetText(level..(level~="" and m.class~="" and "  •  " or "")..m.class)
+    card.values[1]:SetText(m.rank~="" and m.rank or "Unknown")
+    local status=card.values[2]
+    status:SetText(m.status)
+    if not m.online then status:SetTextColor(.65,.62,.58)
+    elseif m.status=="Online" then status:SetTextColor(.5,1,.5)
+    else status:SetTextColor(1,.75,.3) end
+    card.values[3]:SetText(m.zone~="" and m.zone or "Unavailable")
+end
+
 local function Detail(page)
     local info=page.view=="info" or page.view=="chat"
     local member=not info and page.selected
     local y=0
-    local function Block(i,title,text)
-        local block=page.blocks[i]
-        block.title:SetPoint("TOP",0,-y)
-        block.title:SetText(title)
-        block.text:SetPoint("TOP",0,-y-24)
-        block.text:SetText(text)
-        y=y+block.text:GetStringHeight()+46
+    local function Block(i,title,value,placeholder)
+        local b=page.blocks[i]
+        b.frame:ClearAllPoints()
+        b.frame:SetPoint("TOPLEFT",0,-y)
+        b.frame:Show()
+        b.title:SetText(title)
+        local filled=value~=""
+        b.text:SetText(filled and value or placeholder)
+        if filled then b.text:SetTextColor(1,1,1)
+        else b.text:SetTextColor(.72,.66,.56) end
+        y=y+48+math.max(22,b.text:GetStringHeight())+18
     end
-    for _,b in ipairs(page.blocks) do b.title:SetText(""); b.text:SetText("") end
+    for _,b in ipairs(page.blocks) do
+        b.frame:Hide()
+        b.text:SetText("")
+    end
+    page.profile:Hide()
     if page.guild then
-        Block(1,"Message of the Day",page.motd~="" and page.motd or "No message posted.")
+        Block(1,"Message of the Day",page.motd,"No message posted.")
         if info then
-            Block(2,"Guild Information",page.about~="" and page.about or "No guild information posted.")
+            Block(2,"Guild Information",page.about,"No guild information posted.")
         elseif member then
-            Block(2,member.name,("Level %d  •  %s\n%s\n%s"):format(member.level,member.class,
-                member.rank,member.zone~="" and member.status.."  •  "..member.zone or member.status))
-            Block(3,"Public Note",member.note~="" and member.note or "No public note.")
+            local card=page.profile
+            card:ClearAllPoints()
+            card:SetPoint("TOPLEFT",0,-y)
+            Profile(card,member)
+            card:Show()
+            y=y+card:GetHeight()+16
+            Block(3,"Public Note",member.note,"No public note.")
         end
     end
     page.detailBody:SetHeight(math.max(1,y))
@@ -358,6 +638,14 @@ local function Detail(page)
         (member.isSelf or CanEditPublicNote and CanEditPublicNote())) or (info and
         (CanEditMOTD and CanEditMOTD() or CanEditGuildInfo and CanEditGuildInfo())))))
     page.edit:SetText(info and "Edit guild" or "Edit note")
+    local actions={}
+    if page.whisper:IsShown() then actions[#actions+1]=page.whisper end
+    if page.edit:IsShown() then actions[#actions+1]=page.edit end
+    actions[#actions+1]=page.open
+    for i,button in ipairs(actions) do
+        button:ClearAllPoints()
+        button:SetPoint("BOTTOM",(i-(#actions+1)/2)*135,17)
+    end
     if not page.guild then page.editor:Hide() end
 end
 
@@ -423,6 +711,7 @@ local function Render(page,reset)
     page.results=results
     page.selected=not info and (selected or results[1]) or nil
     page.heading:SetText(info and "Guild Ranks" or "Guild Roster")
+    page.invite:SetShown(page.view=="roster" and not not page.guild and private.CanInviteGuild())
     page.search:SetShown(not info)
     page.filter:SetShown(not info)
     for j,b in ipairs(page.headers) do
@@ -446,7 +735,22 @@ function host.BuildGuildPage(page)
     page.divider=divider
     page.view,page.sort,page.members,page.results="roster","name",{},{}
     page.heading=Label(left,"GameFontNormalLarge","TOPLEFT",20,-17,270)
-    page.count=Label(left,"GameFontHighlight","BOTTOM",0,24,600,"CENTER")
+    page.count=Label(left,"GameFontHighlight","BOTTOMLEFT",20,24,440,"LEFT")
+    page.inviteDialog=private.MemberInvite(page)
+    page.invite=Button(left,"Invite Member",150,"BOTTOMRIGHT",-20,17,function()
+        if page.view~="roster" or not private.CanInviteGuild() then return end
+        local name,_,_,realm=GetGuildInfo("player")
+        local club=C_Club and C_Club.GetGuildClubId and Safe(C_Club.GetGuildClubId())
+        page.inviteDialog:Open(function(target)
+            local current,_,_,server=GetGuildInfo("player")
+            if page.view~="roster" or not private.CanInviteGuild() or not current or current~=name or server~=realm
+                or club~=(C_Club and C_Club.GetGuildClubId and Safe(C_Club.GetGuildClubId())) then
+                return "Guild or invitation permission changed."
+            end
+            C_GuildInfo.Invite(target)
+        end)
+    end)
+    page.invite:Hide()
     page.empty=Label(left,"GameFontHighlight","CENTER",0,0,650,"CENTER")
     page.search = private.Panels.Search(left,260)
     page.search:HookScript("OnTextChanged",function()
@@ -524,7 +828,10 @@ function host.BuildGuildPage(page)
     page.scroll:HookScript("OnVerticalScroll",function() Paint(page) end)
     page.guildTitle=Label(right,"GameFontNormalLarge","TOP",0,-17,400,"CENTER")
     page.flag=Banner(right)
-    page.details,page.detailBody=ui.Scroll(right,398,164,95)
+    page.details,page.detailBody=ui.Scroll(right,398,156,62)
+    page.details:ClearAllPoints()
+    page.details:SetPoint("TOPLEFT",25,-156)
+    page.details:SetPoint("BOTTOMLEFT",25,62)
     page.editor=ui.Editor(right,446)
     local function EditText(motd)
         local can=motd and CanEditMOTD or CanEditGuildInfo
@@ -542,7 +849,7 @@ function host.BuildGuildPage(page)
             if text~=original then set(text) end
         end)
     end
-    page.edit=Button(right,"Edit",150,"BOTTOM",0,51,function(owner)
+    page.edit=Button(right,"Edit",125,"BOTTOM",0,17,function(owner)
         if Restricted() or InCombatLockdown() or not page.guild then return end
         if page.view=="roster" then
             local m=page.selected
@@ -556,42 +863,76 @@ function host.BuildGuildPage(page)
             end)
         end
     end)
-    page.blocks={}
-    for i=1,3 do
-        local title=Label(page.detailBody,"GameFontNormalLarge","TOP",0,0,385,"CENTER")
-        local text=Label(page.detailBody,"GameFontHighlight","TOP",0,0,380,"CENTER")
-        text:SetWordWrap(true)
-        page.blocks[i]={title=title,text=text}
-    end
+    BuildDetails(page,right)
     page.whisper=Button(right,"Whisper",125,"BOTTOM",-95,17,function()
         local m=page.selected
         if m and m.online and not Restricted() then ChatFrameUtil.SendTell(m.name) end
     end)
-    GuildWorkspace(page,left,right)
+    GuildWorkspace(page)
     page.chat=GuildChat(page,left)
-    page.open=Button(right,"Guild Chat",180,"BOTTOM",72,17,function()
+    page.guildLog=GuildLog(page)
+    page.communities=private.BuildCommunities(page,ChatGuild)
+    page.open=Button(right,"Chat",125,"BOTTOM",0,17,function()
         page:Switch(page.view=="chat" and "roster" or "chat")
     end)
-    function page:Switch(id)
-        self.editor:Hide()
-        self.view=id
-        self:SetSideTabSelected(id)
-        if id~="chat" then self.chat:StopHistory() end
-        self:ShowWorkspace(id=="community")
-        left:SetShown(id=="roster" or id=="info")
-        self.chat:SetShown(id=="chat")
-        if id=="chat" then self.chat:Refresh(true) end
-        self.open:SetText(id=="chat" and "Guild Roster" or "Guild Chat")
-        self.search:ClearFocus()
-        if id~="community" then
-            self:Refresh()
-            Render(self,true)
-        end
+    -- Complete the layout change before touching chat or guild data. A slow
+    -- or interrupted refresh must never leave the last view underneath.
+    local function Layout(id)
+        local roster=id=="roster" or id=="info"
+        -- Only clients without the club API need the guild-only chat layout.
+        page.useCommunities=id=="chat" and C_Club and C_Club.GetSubscribedClubs~=nil
+        local guildOnly=id=="chat" and not page.useCommunities
+        local split=roster or guildOnly
+        left:SetShown(roster)
+        right:SetShown(split)
+        divider:SetShown(split)
+        page.detailDivider:SetShown(roster)
+        page.chat:SetShown(guildOnly)
+        page.guildLog:SetShown(id=="log")
+        page.communities:SetShown(page.useCommunities)
+        page:ShowWorkspace(id=="management")
     end
-    page:SetSideTabs(views,page.Switch)
+    local function UpdateViews()
+        local manage=CanManageGuild()
+        if page.canManage==manage then return end
+        page.canManage=manage
+        local available={}
+        for _,view in ipairs(views) do
+            if view.id~="management" or manage then available[#available+1]=view end
+        end
+        page:SetSideTabs(available,page.Switch)
+        if page.view=="management" and not manage then
+            page.view="roster"
+            Layout("roster")
+        end
+        page:SetSideTabSelected(page.view)
+        if host.Window.activeTab=="guild" then host.Window:UpdateSideTabs(page) end
+    end
+    function page:Switch(id)
+        if id=="management" and not CanManageGuild() then return false end
+        self.editor:Hide()
+        self.inviteDialog:Hide()
+        self.search:ClearFocus()
+        self.view=id
+        Layout(id)
+        self:SetSideTabSelected(id)
+        if id~="chat" or self.useCommunities then self.chat:StopHistory() end
+        if self.useCommunities then self.communities:Refresh(); return end
+        self.communities:Stop()
+        if id=="log" then self.guildLog:Refresh(); return end
+        if id=="management" then return end
+        if id=="chat" then self.chat:Refresh(true) end
+        self.open:SetText(id=="chat" and "Guild Roster" or "Chat")
+        self:Refresh()
+        Render(self,true)
+    end
+    UpdateViews()
     page:SetSideTabSelected("roster")
     function page:Refresh()
-        if self.view=="community" then self:ShowWorkspace(true); return end
+        UpdateViews()
+        if self.useCommunities then self.communities:Refresh(); return end
+        if self.view=="management" then self:ShowWorkspace(true); return end
+        if self.view=="log" then return end
         local locked=Restricted()
         local guild=not locked and IsInGuild() and Safe(GetGuildInfo("player"))
         local changed=self.guild~=guild
@@ -613,17 +954,23 @@ function host.BuildGuildPage(page)
         Render(self,changed)
     end
     page:SetScript("OnShow",function(self)
+        UpdateViews()
+        Layout(self.view)
+        if self.useCommunities then self.communities:Refresh(); return end
         if self.view=="chat" then self.chat:Refresh(true) end
+        if self.view=="log" then self.guildLog:Refresh(); return end
         if self.guild and IsInGuild() and not Restricted() then C_GuildInfo.GuildRoster() end
         self:Refresh()
     end)
     page:SetScript("OnHide",function()
         page.editor:Hide()
+        page.inviteDialog:Hide()
         page.chat:StopHistory()
         page.search:ClearFocus()
-        if page.view=="community" then
-            page:ShowWorkspace(false)
+        page.communities:Stop()
+        if page.view=="management" then
             page.view="roster"
+            Layout(page.view)
             page:SetSideTabSelected("roster")
         end
     end)

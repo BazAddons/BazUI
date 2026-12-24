@@ -22,7 +22,7 @@
 --     newer copy's method is the one that runs.
 ---------------------------------------------------------------------------
 local addonName, private = ...
-local VERSION = 15
+local VERSION = 16
 
 local lib = _G.BazLibShared
 if lib and (lib.version or 0) >= VERSION then
@@ -130,13 +130,20 @@ local function ItemLevel(link)
 end
 
 -- { level, current } when this item beats what you wear in its slot (the
--- weaker of two, for rings, trinkets and one-hand weapons); nil otherwise.
+-- weaker of two, for rings, trinkets and dual-wielded weapons); nil otherwise.
 -- false while the item is still loading.
 local function Upgrade(link, usable)
     if type(link) ~= "string" or not usable then return nil end
     local equipLoc = Readable(select(9, C_Item.GetItemInfo(link)))
     if equipLoc == nil then return false end
     local slots = SLOTS[equipLoc]
+    -- An empty off-hand only counts if the player can put a weapon there.
+    if equipLoc == "INVTYPE_WEAPON" or equipLoc == "INVTYPE_WEAPONOFFHAND" then
+        if not (CanDualWield and Readable(CanDualWield())) then
+            if equipLoc == "INVTYPE_WEAPONOFFHAND" then return nil end
+            slots = SLOTS.INVTYPE_WEAPONMAINHAND
+        end
+    end
     if not slots then return nil end
     local level = ItemLevel(link)
     if level <= 0 then return nil end

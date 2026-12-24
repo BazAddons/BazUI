@@ -120,6 +120,27 @@ end
 p.cards[2].abilities[1].scripts.OnClick(p.cards[2].abilities[1])
 assert(#p.skills==2 and p.line==164 and #p.recipes==2 and p.selected==11)
 assert(BazUIWindowDB.recipeIDs[164][11] and BazUIWindowDB.recipeIDs[164][13])
+do
+    local info,form=api.GetRecipeInfo,api.GetRecipeSchematic
+    function api.GetRecipeInfo(id)
+        local r=info(id)
+        if r then r.icon=700+id end
+        return r
+    end
+    function api.GetRecipeSchematic(id)
+        local s=form(id)
+        s.icon=id==11 and 0 or ""
+        return s
+    end
+    p:Refresh()
+    assert(p.result:GetTexture()==711 and p.result:GetTexture()==p.rows[1].icon:GetTexture(),"selected recipe icon missing")
+    p.search:SetText("belt")
+    p:Refresh()
+    assert(p.result:GetTexture()==712 and p.result:GetTexture()==p.rows[1].icon:GetTexture(),"stale recipe icon")
+    api.GetRecipeInfo,api.GetRecipeSchematic=info,form
+    p.search:SetText("")
+    p:Refresh()
+end
 assert(not BazUIWindowDB.recipeIDs[164][14] and BazUIWindowDB.partialRecipeLists[171])
 do
     local spells,info=api.GetProfessionSpells,api.GetRecipeInfo
@@ -202,7 +223,7 @@ do
     function api.IsRecipeTracked(id) return tracked==id end
     p:Refresh()
     assert(p.headers[1].title:GetText()=="Weapons" and p.headers[2].title:GetText()=="Armor")
-    assert(#p.headers[1].titleArt==3 and p.headers[1]:GetHeight()==40 and p.rows[1].recipe.rowY==42)
+    assert(#p.headers[1].titleArt==9 and p.headers[1]:GetHeight()==40 and p.rows[1].recipe.rowY==42)
     p.headers[1].scripts.OnClick()
     assert(p.headers[1].plusStem:IsShown())
     assert(p.rows[1].recipe.id==12 and not p.rows[2]:IsShown())

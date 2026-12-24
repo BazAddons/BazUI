@@ -52,19 +52,22 @@ Skin.colors = {
     danger    = { 0.85, 0.30, 0.30, 1.00 },
 }
 
--- Desaturate the client's colored fill before applying the addon's tint.
-local healthAtlas = "UI-HUD-UnitFrame-Player-PortraitOn-Bar-Health"
-local getAtlas = C_Texture and C_Texture.GetAtlasInfo
-if getAtlas and getAtlas(healthAtlas .. "-c60") then
-    healthAtlas = healthAtlas .. "-c60"
-elseif not getAtlas or not getAtlas(healthAtlas) then
-    healthAtlas = nil
+-- Use Blizzard's neutral shading for tinted fills. Older clients may
+-- only have the green health bar, which needs desaturation first.
+local function FindBarAtlas(name)
+    local getAtlas = C_Texture and C_Texture.GetAtlasInfo
+    if not getAtlas then return end
+    if getAtlas(name .. "-c60") then return name .. "-c60" end
+    if getAtlas(name) then return name end
 end
+local healthName = "UI-HUD-UnitFrame-Player-PortraitOn-Bar-Health"
+local neutralAtlas = FindBarAtlas(healthName .. "-Status")
+local healthAtlas = neutralAtlas or FindBarAtlas(healthName)
 Skin.STATUSBAR = healthAtlas or "Interface\\TargetingFrame\\UI-StatusBar"
 
 function Skin.ApplyBarTexture(bar)
     bar:SetStatusBarTexture(Skin.STATUSBAR)
-    if healthAtlas then bar:SetStatusBarDesaturated(true) end
+    if healthAtlas then bar:SetStatusBarDesaturated(not neutralAtlas) end
 end
 
 ---------------------------------------------------------------------------
@@ -307,7 +310,7 @@ function Skin.CreateProgressBar(parent,width,opts)
         local tex = bar:CreateTexture(nil,"BORDER")
         if healthAtlas then
             tex:SetAtlas(healthAtlas)
-            tex:SetDesaturated(true)
+            tex:SetDesaturated(not neutralAtlas)
         else
             tex:SetTexture(Skin.STATUSBAR)
         end

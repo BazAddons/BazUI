@@ -261,7 +261,7 @@ local slots = {
 
 -- Quest rewards stretch horizontally. Equipment also needs a taller center,
 -- so keep all four corners and the thickness of each edge at native size.
-local function EquipmentInset(button)
+function private.EquipmentInset(button)
     local atlas="QuestItemBorder"
     local tile=C_Texture.GetAtlasInfo(atlas)
     local source=tile and (tile.file or tile.filename)
@@ -312,7 +312,7 @@ local function Slot(parent, index, spec)
     else
         button:SetPoint("TOPLEFT", index <= 8 and 9 or 213, -FIRST_ROW - (index-1)%8 * ROW_STEP)
     end
-    button.slotBackground = EquipmentInset(button)
+    button.slotBackground = private.EquipmentInset(button)
     local icon = private.BazShared.ActionIcon(button, 40)
     icon:ClearAllPoints()
     icon:SetPoint("LEFT", 3, 0)
@@ -426,35 +426,49 @@ local function Condition(gear, button)
     return cell
 end
 
--- Stretch the leather between the two original scrollwork caps.
+-- Keep the four scrollwork corners at native size as the title grows.
 function private.CharacterTitle(parent,width,xOffset,y)
     local pieces={}
-    local cap=22
     local atlas="UI-Character-Info-Title"
     local tile=C_Texture.GetAtlasInfo(atlas)
     local source=tile and tile.leftTexCoord and (tile.file or tile.filename)
-    local function Slice(x,w,start,finish)
+    if not source then
         local tex=parent:CreateTexture(nil,"ARTWORK")
-        pieces[#pieces+1]=tex
-        tex:SetSize(w,40)
-        tex:SetPoint("TOPLEFT",xOffset+x,y)
-        if source then
-            -- These coordinates address the full texture sheet.
+        tex:SetAtlas(atlas)
+        tex:SetSize(width,40)
+        tex:SetPoint("TOPLEFT",xOffset,y)
+        pieces[1]=tex
+        function pieces:SetHeight(h) tex:SetHeight(h) end
+        return pieces
+    end
+
+    -- Slice in the displayed 40-unit design space. The atlas can report a
+    -- shorter native height, which would make the two end cuts overlap.
+    local cap,edge=22,18
+    local u,v=tile.leftTexCoord,tile.topTexCoord
+    local du=(tile.rightTexCoord-u)*cap/(tile.width or 197)
+    local dv=(tile.bottomTexCoord-v)*edge/40
+    local us={u,u+du,tile.rightTexCoord-du,tile.rightTexCoord}
+    local vs={v,v+dv,tile.bottomTexCoord-dv,tile.bottomTexCoord}
+    local xs={0,cap,width-cap,width}
+    for row=1,3 do
+        for col=1,3 do
+            local tex=parent:CreateTexture(nil,"ARTWORK")
             tex:SetTexture(source)
-            local left=tile.leftTexCoord
-            local step=(tile.rightTexCoord-left)/197
-            tex:SetTexCoord(left+start*step,left+finish*step,tile.topTexCoord,tile.bottomTexCoord)
-        else
-            tex:SetAtlas(atlas)
+            tex:SetTexCoord(us[col],us[col+1],vs[row],vs[row+1])
+            tex:SetSize(xs[col+1]-xs[col],edge)
+            if row==1 then
+                tex:SetPoint("TOPLEFT",parent,"TOPLEFT",xOffset+xs[col],y)
+            else
+                tex:SetPoint("TOPLEFT",pieces[#pieces-2],"BOTTOMLEFT")
+            end
+            pieces[#pieces+1]=tex
         end
     end
-    if source then
-        Slice(0,cap,0,cap)
-        Slice(cap,width-2*cap,cap,197-cap)
-        Slice(width-cap,cap,197-cap,197)
-    else
-        Slice(0,width,0,197)
+    function pieces:SetHeight(h)
+        for i=4,6 do self[i]:SetHeight(math.max(1,h-2*edge)) end
     end
+    pieces:SetHeight(40)
     return pieces
 end
 

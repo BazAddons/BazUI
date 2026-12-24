@@ -402,6 +402,10 @@ local function Craft(page,all)
     end
 end
 
+local function ValidIcon(icon)
+    if type(icon)=="number" and icon>0 or type(icon)=="string" and icon~="" then return icon end
+end
+
 local function Detail(page,recipe)
     local skill = page.skill
     local old = page.current and page.current.id
@@ -448,9 +452,14 @@ local function Detail(page,recipe)
         return
     end
     local schematic = api.GetRecipeSchematic(recipe.id,false)
-    page.result:SetTexture(schematic and schematic.icon or recipe.icon)
+    -- Use the same art as the recipe list. Empty schematic icons (0 or "")
+    -- are truthy in Lua and would otherwise blank the detail slot.
+    local icon=ValidIcon(recipe.info.icon) or ValidIcon(schematic and schematic.icon)
+    local output=schematic and schematic.outputItemID
+    if not icon and output and output>0 then icon=ValidIcon(C_Item.GetItemIconByID(output)) end
+    page.result:SetTexture(icon or ValidIcon(recipe.icon) or UNKNOWN_ICON)
     page.summary.recipe = recipe
-    page.summary.item = schematic and schematic.outputItemID
+    page.summary.item = output
     page.form=schematic
     local meta={}
     if recipe.category~="" then meta[#meta+1]=recipe.category end

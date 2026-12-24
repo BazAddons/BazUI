@@ -40,8 +40,8 @@ do
     for _,tex in ipairs(page.gear.textures) do
         if tex.texture==12346 then banners[#banners+1]=tex end
     end
-    assert(#banners==6)
-    for i=1,4,3 do
+    assert(#banners==18)
+    for i=1,16,3 do
         local l,m,r=banners[i],banners[i+1],banners[i+2]
         assert(l:GetWidth()==22 and m:GetWidth()==370 and r:GetWidth()==22)
         assert(l.coords[2]==m.coords[1] and m.coords[2]==r.coords[1])

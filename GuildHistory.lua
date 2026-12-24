@@ -63,65 +63,28 @@ local function Before(a,b)
     return a.position<b.position
 end
 
-local function Matches(raw,line)
-    if raw.text~=line.text then return false end
-    if raw.author~=line.author then
-        if raw.author:find("-",1,true) and line.author:find("-",1,true) then return false end
-        if raw.author:match("^[^-]+")~=line.author:match("^[^-]+") then return false end
-    end
-    if raw.seconds then return math.abs(raw.seconds-line.seconds)<=5 end
-    return raw.stamp==line.stamp or raw.stamp==line.stamp:sub(-5)
+-- Both fields exceed the client's integer formatter. Keep every digit
+-- so messages in the same microsecond still have distinct keys.
+function Cache.MessageKey(epoch,position)
+    return ("%.0f:%.0f"):format(epoch,position)
 end
 
--- A historical page can already contain a live event before its guild
--- counterpart arrives. Pair a local line with at most one server ID.
+-- Migrate away from raw chat events. Only authoritative message IDs survive.
 Repair=function(h)
-    local ordered,byText,removed,ids={},{},{},{}
+    local ordered,ids={},{}
     for i=1,#h.lines do
         local line=Cache.LineAt(h,i)
-        ordered[i]=line
-        if line.epoch then
-            local id=line.epoch..":"..line.position
-            if ids[id] then removed[ids[id]]=true end
-            ids[id]=line
-        else
-            local bucket=byText[line.text] or {}
-            byText[line.text]=bucket
-            bucket[#bucket+1]=line
-        end
-    end
-    for _,line in ipairs(ordered) do
-        local bucket=byText[line.text]
-        if line.epoch and not removed[line] and not line.paired and bucket then
-            for j,raw in ipairs(bucket) do
-                if Matches(raw,line) then
-                    line.paired,removed[raw]=true,true
-                    table.remove(bucket,j)
-                    break
-                end
+        if line and line.epoch and line.position~=nil then
+            local id=Cache.MessageKey(line.epoch,line.position)
+            if not ids[id] then
+                ids[id]=true
+                ordered[#ordered+1]=line
             end
         end
     end
-    if next(removed) then
-        h.lines,h.first={},1
-        for _,line in ipairs(ordered) do if not removed[line] then Cache.Append(h,line) end end
-    end
-end
-
--- The guild chat event and the club stream event can arrive in either order.
--- Consume only one counterpart per ID, never all identical messages.
-local echoes=setmetatable({},{__mode="k"})
-function Cache.IsEcho(h,line)
-    for i=#h.lines,1,-1 do
-        local stored=Cache.LineAt(h,i)
-        if not stored.seconds or stored.seconds<line.seconds-5 then break end
-        if echoes[stored] and not stored.paired and Matches(line,stored) then
-            stored.paired=true
-            echoes[stored]=nil
-            return true
-        end
-    end
-    return false
+    table.sort(ordered,Before)
+    h.lines,h.first={},1
+    for _,line in ipairs(ordered) do Cache.Append(h,line) end
 end
 
 local function Live(h,message,chat)
@@ -132,14 +95,9 @@ local function Live(h,message,chat)
         local stored=Cache.LineAt(h,i)
         if not stored.seconds or stored.seconds<line.seconds-5 then break end
         if stored.epoch==line.epoch and stored.position==line.position then return end
-        if not stored.epoch and Matches(stored,line) then
-            for k,v in pairs(line) do stored[k]=v end
-            stored.paired=true
-            return
-        end
     end
     if last and last.epoch and Before(line,last) then return false end
-    echoes[line]=true
+    -- Only server IDs are appended.
     Cache.Append(h,line)
     chat:Append(line)
 end
@@ -147,48 +105,22 @@ end
 -- Both GetMessagesBefore and the saved cache are chronological. The API
 -- includes the cursor. Replace identical IDs, including edits and removals.
 local function Merge(h,messages)
-    local incoming,byID,raw={},{},{}
+    local incoming,byID={},{}
     for _,message in ipairs(messages) do
         local line=Convert(message)
         if line and (not h.cleared or line.seconds>h.cleared) then
-            local id=line.epoch..":"..line.position
+            local id=Cache.MessageKey(line.epoch,line.position)
             if not byID[id] then byID[id]=#incoming+1 end
             incoming[byID[id]]=line
         end
     end
     if #incoming==0 then return false end
+    table.sort(incoming,Before)
     local old,skip={},{}
     for i=1,#h.lines do
         local line=Cache.LineAt(h,i)
-        if line.epoch then
-            local id=line.epoch..":"..line.position
-            if byID[id] then
-                skip[line]=true
-                incoming[byID[id]].paired=line.paired
-            end
-        else
-            local bucket=raw[line.text] or {}
-            raw[line.text]=bucket
-            bucket[#bucket+1]=line
-        end
+        if byID[Cache.MessageKey(line.epoch,line.position)] then skip[line]=true end
         old[i]=line
-    end
-    for _,line in ipairs(incoming) do
-        local bucket=raw[line.text]
-        if bucket and not line.paired then
-            for i,candidate in ipairs(bucket) do
-                if Matches(candidate,line) then
-                    skip[candidate]=true
-                    line.paired=true
-                    table.remove(bucket,i)
-                    break
-                end
-            end
-        end
-    end
-    local now=GetServerTime()
-    for _,line in ipairs(incoming) do
-        if not line.paired and math.abs(line.seconds-now)<=5 then echoes[line]=true end
     end
     local j=1
     h.lines,h.first={},1
@@ -229,18 +161,21 @@ function Cache.Attach(chat,chatGuild)
         local club,stream=Stream()
         return club==s.club and stream==s.stream
     end
+    function chat:UsesServerHistory(key)
+        return session and session.key==key and Current(session) and C_Club.SendMessage~=nil
+    end
     function chat:StopHistory()
         local s=session
         session=nil
         if s and s.focused then C_Club.UnfocusStream(s.club,s.stream) end
     end
     function chat:SendGuildMessage(text)
-        if Current(session) then
+        if Current(session) and C_Club.SendMessage then
             C_Club.SendMessage(session.club,session.stream,text)
-        else
-            local send=C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
-            send(text,"GUILD")
+            return true
         end
+        -- Do not silently drop a draft when the server stream is unavailable.
+        return false
     end
     local Request
     local function Receive(s)
@@ -293,10 +228,10 @@ function Cache.Attach(chat,chatGuild)
             Request(session)
         end
     end
-    function chat:SyncHistory()
+    function chat:SyncHistory(force)
         if not self.key or not self:IsVisible() then self:StopHistory(); return end
         local club,stream=Stream()
-        if session and session.key==self.key and session.club==club and session.stream==stream then return end
+        if not force and session and session.key==self.key and session.club==club and session.stream==stream then return end
         self:StopHistory()
         if not club then return end
         local h=Cache.Get(self.key)
@@ -313,12 +248,19 @@ function Cache.Attach(chat,chatGuild)
         s.focused=C_Club.FocusStream(club,stream)
         local ranges=C_Club.GetMessageRanges(club,stream)
         local r=ranges and ranges[#ranges]
-        if r and not Earlier(r.newestMessageId,r.oldestMessageId) then
+        if not force and r and not Earlier(r.newestMessageId,r.oldestMessageId) then
             s.pages=1
             Receive(s)
         else
             Request(s)
         end
+    end
+    function chat:RestoreServerHistory()
+        if not self.key or not self:IsVisible() or self.key~=chatGuild() or not Stream() then return false end
+        local h=Cache.Get(self.key)
+        h.cleared=nil
+        self:SyncHistory(true)
+        return true
     end
     chat:RegisterEvent("CLUB_MESSAGE_HISTORY_RECEIVED")
     chat:RegisterEvent("CLUB_MESSAGE_UPDATED")

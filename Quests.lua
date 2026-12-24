@@ -19,6 +19,21 @@ local statuses = {
     skipped={"questlog-questtypeicon-lock","No longer available"},
     other={"questlog-questtypeicon-lock","For another race, class or profession"},
 }
+-- Use the quest's own tag. A zone can contain both outdoor and dungeon quests.
+local function QuestTitle(q,size)
+    local info=C_QuestLog.GetQuestTagInfo and C_QuestLog.GetQuestTagInfo(q.id)
+    local dungeon=Enum.QuestTag and Enum.QuestTag.Dungeon or 81
+    if not info or info.tagID~=dungeon then return q.name end
+    local atlas=QuestUtils_GetQuestTagAtlas and QuestUtils_GetQuestTagAtlas(dungeon)
+        or (QUEST_TAG_ATLAS and QUEST_TAG_ATLAS[dungeon]) or "questlog-questtypeicon-dungeon"
+    if not C_Texture.GetAtlasInfo(atlas) then atlas=atlas:lower().."-c60" end
+    if C_Texture.GetAtlasInfo(atlas) then
+        if not size then return q.name,atlas end
+        return ("|A:%s:%d:%d|a %s"):format(atlas,size,size,q.name)
+    end
+    return "["..(info.tagName or DUNGEON or "Dungeon").."] "..q.name
+end
+
 local function Progress(done,total)
     if total==0 then return "—" end
     return ("%d/%d  (%d%%)"):format(done,total,math.floor(100*done/total))
@@ -90,7 +105,7 @@ local function Column(page,previous,width,inner)
         pane.scroll:SetPoint("BOTTOMLEFT",0,57)
     else
         -- Leave a dark gutter between the torn paper edge and the track.
-        pane.scroll,pane.body=Scroll(pane,inner,73,57,11)
+        pane.scroll,pane.body=Scroll(pane,inner,60,57,11)
     end
     pane.footer=Label(pane,"GameFontHighlightSmall","BOTTOM",0,22,inner,"CENTER")
     return pane
@@ -281,7 +296,6 @@ local function Details(page,q)
             b:SetWidth(pane.inner)
             b.normal=Label(b,"GameFontHighlight","TOPLEFT",12,-3,pane.inner-24)
             b.heading=Label(b,"GameFontNormalLarge","TOPLEFT",12,-3,pane.inner-24)
-            b.title=Label(b,"GameFontNormalHuge","TOPLEFT",12,-3,pane.inner-24)
             b.rule=b:CreateTexture(nil,"ARTWORK")
             b.rule:SetColorTexture(.33,.15,.035,.52)
             b.rule:SetHeight(1)
@@ -308,16 +322,54 @@ local function Details(page,q)
         b:SetPoint("TOPLEFT",0,-y)
         b.normal:SetShown(not heading)
         b.heading:SetShown(heading==true)
-        b.title:SetShown(heading=="title")
-        b.rule:SetShown(not not heading)
+        local isTitle=heading=="title"
+        if isTitle and not b.title then
+            b.titleBar=private.CharacterTitle(b,pane.inner,0,0)
+            b.title=Label(b,"GameFontNormalLarge","CENTER",0,1,pane.inner-48,"CENTER")
+            b.dungeon=b:CreateTexture(nil,"OVERLAY")
+            b.dungeon:SetSize(20,20)
+            b.title:SetWordWrap(true)
+            b.title:SetSpacing(2)
+            b.title:SetTextColor(1,.95,.82)
+            b.title:SetShadowOffset(1,-1)
+        end
+        if b.title then
+            b.title:SetShown(isTitle)
+            b.dungeon:SetShown(isTitle and marker~=nil)
+            for _,piece in ipairs(b.titleBar) do piece:SetShown(isTitle) end
+        end
+        b.rule:SetShown(heading==true)
         b.band:SetShown(selected==true)
-        b.icon:SetShown(type(marker)=="string")
+        b.icon:SetShown(not isTitle and type(marker)=="string")
         b.step:SetShown(type(marker)=="number")
         b.aside:SetShown(aside~=nil)
-        if type(marker)=="string" then b.icon:SetAtlas(marker)
+        if isTitle and marker then b.dungeon:SetAtlas(marker)
+        elseif type(marker)=="string" then b.icon:SetAtlas(marker)
         elseif marker then b.step:SetText(tostring(marker)) end
         if aside then b.aside:SetText(aside) end
-        b.text=heading=="title" and b.title or heading and b.heading or b.normal
+        b:SetScript("OnClick",click)
+        b:EnableMouse(click~=nil)
+        if isTitle then
+            b.text=b.title
+            local reserve=marker and 26 or 0
+            b.title:ClearAllPoints()
+            b.title:SetPoint("CENTER",b,"CENTER",reserve/2,1)
+            b.title:SetWidth(0)
+            b.title:SetText(text)
+            local width=math.min(pane.inner-48-reserve,math.ceil(b.title:GetStringWidth())+1)
+            b.title:SetWidth(width)
+            if marker then
+                b.dungeon:ClearAllPoints()
+                b.dungeon:SetPoint("LEFT",b,"CENTER",-(width+reserve)/2,2)
+            end
+            local height=math.max(40,math.ceil(b.title:GetStringHeight())+18)
+            b.titleBar:SetHeight(height)
+            b:SetHeight(height)
+            y=y+height+8
+            b:Show()
+            return
+        end
+        b.text=heading and b.heading or b.normal
         local x=marker and 35 or 12
         if location then
             if not b.location then
@@ -336,8 +388,6 @@ local function Details(page,q)
         b.text:SetWordWrap(true)
         b.text:SetSpacing(3)
         b.text:SetShadowOffset(0,0)
-        b:SetScript("OnClick",click)
-        b:EnableMouse(click~=nil)
         b.text:SetText(text)
         if heading then b.text:SetTextColor(.15,.065,.018)
         elseif click then b.text:SetTextColor(.055,.21,.33)
@@ -346,9 +396,14 @@ local function Details(page,q)
         y=y+b:GetHeight()+3
         b:Show()
     end
+    local hasLocation=false
     local function Location(label,turnIn)
         local spot=journal:Starter(q,turnIn)
         if not spot then return end
+        if not hasLocation then
+            Line("Location",true)
+            hasLocation=true
+        end
         local text=spot.name or q.name
         local icon=turnIn and "QuestTurnin" or "QuestNormal"
         if C_Texture and C_Texture.GetAtlasInfo and not C_Texture.GetAtlasInfo(icon) then
@@ -387,7 +442,8 @@ local function Details(page,q)
             if watched then state=state.."  •  Tracked" end
         end
         pane.title:SetText(state..(q.requiredLevel and q.requiredLevel>0 and "  •  Requires level "..q.requiredLevel or ""))
-        Line(q.name,"title")
+        local title,dungeonAtlas=QuestTitle(q)
+        Line(title,"title",nil,dungeonAtlas)
         if index then
             local description,goal=GetQuestLogQuestText(index)
             Line(goal)
@@ -471,7 +527,7 @@ local function Render(page,reset,reveal)
             atlas=atlas:lower().."-c60"
         end
         row.icon:SetAtlas(atlas)
-        row.name:SetText(q.name)
+        row.name:SetText(QuestTitle(q,16))
         row.count:SetText(q.level>0 and q.level or "")
         row:SetScript("OnClick",function()
             page.detail.scroll:SetVerticalScroll(0)
@@ -503,7 +559,7 @@ function host.BuildQuestsPage(page)
     page.view="active"
     local left=Column(page,nil,304,258)
     local mid=Column(page,left,404,358)
-    local right=Column(page,mid,nil,452)
+    local right=Column(page,mid,nil,461)
     page.zones,page.list,page.detail=left,mid,right
     left.title=Label(left,"GameFontNormalLarge","TOP",0,-17,270,"CENTER")
     BuildPaper(right)

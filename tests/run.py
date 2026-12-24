@@ -28,6 +28,15 @@ lua.compile("""
     BazUIGuildHistory={guild="test",first=4,limit=4,lines={line(1),line(1),line(2),line()}}
     local h=cache.Get("test")
     assert(#h.lines==2 and h.lines[1].position==1 and h.lines[2].position==2)
+    -- Cross-source duplicates arrive with matching displayed minute but
+    -- different wall-clock timestamps; distinct server IDs remain.
+    BazUIGuildHistory={guild="test",first=1,limit=5000,lines={
+        {author="Friend",text="Again",seconds=30,stamp="12:34"},
+        {epoch="10000000",position=1,author="Friend-Realm",text="Again",seconds=10,stamp="12:34"},
+        {epoch="11000000",position=2,author="Friend-Realm",text="Again",seconds=11,stamp="12:34"}
+    }}
+    local h=cache.Get("test")
+    assert(#h.lines==2 and h.lines[1].position==1 and h.lines[2].position==2)
     BazUIGuildHistory=previous
 """)(private)
 lua.execute((root / "tests/social.lua").read_text(encoding="utf8"))

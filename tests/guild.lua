@@ -5,7 +5,20 @@ function GetServerTime() return now end
 function GetRealmName() return "Realm" end
 function ScrollUtil.InitScrollingMessageFrameWithScrollBar(log,bar)
     log.lines,log.records={},{}
+    log.testBar=bar
+    log.visibleLines={log:CreateFontString(),log:CreateFontString()}
+    function log:RefreshDisplay()
+        for _,line in ipairs(self.visibleLines) do line:Show() end
+    end
+    function log:CalculateLineSpacing() return 12 end
+    function log:RefreshLayout()
+        local first,second=unpack(self.visibleLines)
+        second:ClearAllPoints()
+        second:SetPoint("BOTTOMLEFT",first,"TOPLEFT",0,0)
+    end
+    function log:MarkLayoutDirty() self:RefreshLayout() end
     function log:AddMessage(text,r,g,b,line)
+        self.lastColor={r,g,b}
         self.records[#self.records+1]=line
         self.lines[#self.lines+1]=text
         if #self.lines>5000 then table.remove(self.lines,1) end
@@ -20,7 +33,7 @@ function ScrollUtil.InitScrollingMessageFrameWithScrollBar(log,bar)
     function log:Clear() self.lines,self.records,self.offset={},{},0 end
     function log:GetMessageInfo(i) return self.lines[i],1,1,1,self.records[i] end
     function log:GetScrollOffset() return self.offset end
-    function log:SetScrollOffset(n) self.offset=n; self:scrollChanged(n) end
+    function log:SetScrollOffset(n) self.offset=n; if self.scrollChanged then self:scrollChanged(n) end end
     function log:ScrollToBottom() self:SetScrollOffset(0) end
 end
 local joined,locked,opened,whisper,requests=false,false,false,nil,0
@@ -53,7 +66,7 @@ local function update(event)
 end
 joined=true
 TestFire("CHAT_MSG_GUILD","Before opening BazUI","Member")
-assert(BazUIGuildHistory.lines[1].text=="Before opening BazUI")
+assert(not BazUIGuildHistory)
 joined=false
 TestFire("PLAYER_GUILD_UPDATE","player")
 assert(not BazUIGuildHistory)
@@ -63,8 +76,38 @@ assert(p.empty:IsShown() and not p.flag:IsShown() and #p.results==0)
 joined=true
 update("PLAYER_GUILD_UPDATE")
 assert(p.guild=="Test" and #p.results==48 and p.flag:IsShown() and requests==1)
+do
+    local allowed,invited=true,nil
+    CanGuildInvite=function() return allowed end
+    C_GuildInfo.Invite=function(name) invited=name end
+    p:Refresh()
+    assert(p.invite:IsShown())
+    local dlg=p.inviteDialog
+    local _,parent,_,x,y=dlg.input:GetPoint()
+    assert(parent==dlg and x==0 and y==-63)
+    assert(dlg.input:GetWidth()==280 and dlg.send:GetWidth()==134 and dlg.cancel:GetWidth()==134)
+    assert(select(4,dlg.caption:GetPoint())==30)
+    assert(select(4,dlg.send:GetPoint())==73 and select(4,dlg.cancel:GetPoint())==-73)
+    p.invite.scripts.OnClick()
+    p.inviteDialog.input:SetText("  Recruit-Realm  ")
+    allowed=false
+    p.inviteDialog.send.scripts.OnClick()
+    assert(not invited and p.inviteDialog:IsShown())
+    allowed=true
+    p.inviteDialog.send.scripts.OnClick()
+    assert(invited=="Recruit-Realm" and not p.inviteDialog:IsShown())
+    allowed=false
+    p:Refresh()
+    assert(not p.invite:IsShown())
+    CanGuildInvite,C_GuildInfo.Invite=nil,nil
+end
 assert(p.selected==p.results[1] and p.selected.name=="Player02-Realm")
 assert(p.blocks[1].text:GetText()=="Raid tonight")
+assert(p.profile:IsVisible() and p.profile.name:GetText()==p.selected.name)
+assert(p.profile.values[1]:GetText()=="Member" and p.profile.values[2]:GetText()=="Online")
+assert(p.profile.values[3]:GetText()=="Westfall")
+assert(p.profile.class:GetText():find("Mage") and p.profile.class:GetText():find("Level 2"))
+assert(p.detailBody:GetHeight()>=p.profile:GetHeight()+150)
 assert(#p.rows==15 and p.scroll:GetHeight()==15*32 and p.rosterBar:GetIntervalRange()==33)
 p.scroll.GetVerticalScroll=function() return 32*p.rosterBar:GetIntervalRange() end
 p.scroll.scripts.OnVerticalScroll(p.scroll,1056)
@@ -96,6 +139,7 @@ assert(p.headers[2].arrow.rotation==0)
 assert(p.results[1].level==48)
 p.rows[2].scripts.OnClick(p.rows[2])
 assert(p.blocks[3].text:GetText()=="Note 46")
+assert(p.profile.name:GetText()=="Player46-Realm")
 p.whisper.scripts.OnClick()
 assert(whisper=="Player46-Realm")
 p.search:SetText("player12")
@@ -104,13 +148,16 @@ assert(#p.results==1 and p.selected.level==12)
 roster[12].presence=3
 update("CLUB_MEMBER_PRESENCE_UPDATED")
 assert(#p.results==0 and not p.whisper:IsShown())
+assert(not p.profile:IsShown() and not p.blocks[3].frame:IsShown())
 roster[3].guildRank="Assistant Leader"
 roster[3].guildRankOrder=3
 update()
+assert(table.concat(p.sideTabKeys,",")=="guild:chat,guild:roster,guild:info,guild:log")
 local tab=window.sideStrip.buttons["guild:info"]
 tab.scripts.OnMouseUp(tab,"LeftButton",true)
 assert(p.view=="info" and #p.results==3 and p.results[2].count==23)
 assert(p.blocks[2].text:GetText()=="Welcome!")
+assert(p.blocks[2].frame:IsVisible() and not p.profile:IsShown())
 p.rows[1].scripts.OnClick(p.rows[1])
 assert(p.view=="roster" and #p.results==1 and p.selected.level==1)
 assert(all.selected() and not online.selected())
@@ -136,15 +183,30 @@ TestFire("CHAT_MSG_GUILD","Earlier","Friend")
 TestFire("CHAT_MSG_OFFICER","Private","Officer")
 p.open.scripts.OnClick()
 local chat=p.chat
+local chatTab=window.sideStrip.buttons["guild:chat"]
 local chatFont=BazUI.Theme.FontObject("GameFontHighlight")
 assert(chatFont and chat.log.fontObject==chatFont and chat.input.fontObject==chatFont)
 assert(p.view=="chat" and not opened and chat:IsVisible())
-assert(#chat.log.lines==1 and chat.log.lines[1]:find("Earlier"))
+assert(not p.detailDivider:IsShown())
+do
+    local originalDate,originalLink=date,GetPlayerLink
+    date=function() return "12/23" end
+    GetPlayerLink=function(name) return "|Hplayer:"..name.."|h"..name.."|h" end
+    chat:Append({author="Friend",stamp="12/23 18:04",text="Today"})
+    chat:Append({author="Friend",stamp="12/22 18:04",text="Yesterday"})
+    assert(chat.log.lines[1]:find("18:04") and not chat.log.lines[1]:find("12/23"))
+    assert(chat.log.lines[1]:find("|Hplayer:Friend|hFriend|h:",1,true))
+    assert(chat.log.lines[2]:find("12/22 18:04"))
+    chat.log:Clear()
+    date,GetPlayerLink=originalDate,originalLink
+end
+assert(#chat.log.lines==0 and chat.send.disabled)
 chat.input:SetText("Hello")
 chat.input.scripts.OnEnterPressed()
-assert(sent[1]=="Hello" and #chat.log.lines==1 and chat.input:GetText()=="")
+assert(#sent==0 and #chat.log.lines==0 and chat.input:GetText()=="Hello")
+assert(chat.input.justifyH=="LEFT" and chat.input.insets[1]==8)
 TestFire("CHAT_MSG_GUILD","Hello","Me")
-assert(#chat.log.lines==2)
+assert(#chat.log.lines==0)
 chat.input:SetText("   ")
 chat.send.scripts.OnClick()
 chat.input:SetText("Denied")
@@ -155,38 +217,13 @@ locked=true
 chat.send.scripts.OnClick()
 TestFire("CHAT_MSG_GUILD","Restricted","Member")
 update()
-assert(#sent==1 and #chat.log.lines==0 and chat.send.disabled)
+assert(#sent==0 and #chat.log.lines==0 and chat.send.disabled)
 locked=false
 update()
-assert(#chat.log.lines==2)
+assert(#chat.log.lines==0)
 p:Switch("roster")
 for i=1,5005 do TestFire("CHAT_MSG_GUILD","Line "..i,"Friend") end
-assert(#BazUIGuildHistory.lines==5000)
--- Simulate reloading the persisted array and oldest slot.
-BazUIGuildHistory={guild=BazUIGuildHistory.guild,first=BazUIGuildHistory.first,lines={unpack(BazUIGuildHistory.lines)}}
-local chatTab=window.sideStrip.buttons["guild:chat"]
-chatTab.scripts.OnMouseUp(chatTab,"LeftButton",true)
-assert(#chat.log.lines==100 and chat.log.lines[1]:find("Line 4906$"))
-assert(chat.log.lines[100]:find("Line 5005$"))
-chat.log:scrollChanged(1)
-assert(#chat.log.lines==100)
-chat.log:scrollChanged(70)
-assert(#chat.log.lines==200 and chat.log.lines[1]:find("Line 4806$"))
-TestFire("CHAT_MSG_GUILD","Line 5006","Friend")
-for i=1,49 do chat.log:scrollChanged(chat.log:GetMaxScrollRange()) end
-assert(#chat.log.lines==5000)
-for i,text in ipairs(chat.log.lines) do assert(text:match("Line (%d+)$")==tostring(i+6)) end
-chat.clear.scripts.OnClick(chat.clear)
-assert(#chat.log.lines==5000)
-chat.clear.scripts.OnClick(chat.clear)
-assert(#chat.log.lines==0)
-TestFire("CHAT_MSG_GUILD","First guild","Friend")
-local originalGuild=GetGuildInfo
-function GetGuildInfo() return "Other Guild" end
-update("PLAYER_GUILD_UPDATE")
-assert(#chat.log.lines==0 and #BazUIGuildHistory.lines==0)
-GetGuildInfo=originalGuild
-update("PLAYER_GUILD_UPDATE")
+assert(not BazUIGuildHistory or #BazUIGuildHistory.lines==0)
 p:Switch("roster")
 local f=CreateFrame("Frame",nil,UIParent)
 CommunitiesFrame=f
@@ -237,7 +274,7 @@ do
     TestFire("CHAT_MSG_GUILD","Post 300","Friend")
     p:Switch("chat")
     local log=chat.log
-    assert(#log.lines==1 and fetches==1 and focused==1)
+    assert(#log.lines==0 and fetches==1 and focused==1)
     TestFire("CLUB_MESSAGE_HISTORY_RECEIVED",5,18)
     assert(read==0)
     ready=true
@@ -255,7 +292,7 @@ do
     log:ScrollToBottom()
     chat.input:SetText("Guild only")
     chat.send.scripts.OnClick()
-    assert(sent[2]=="Guild only" and #sent==2)
+    assert(sent[1]=="Guild only" and #sent==1)
     for i=301,302 do
         now=base+i
         if i==301 then TestFire("CLUB_MESSAGE_ADDED",5,17,message(i,"Again")) end
@@ -292,14 +329,42 @@ do
     assert(focused==0 and #log.lines==100)
     subscribed=true
     update("CLUB_STREAM_SUBSCRIBED")
-    chat.clear.scripts.OnClick(chat.clear)
-    chat.clear.scripts.OnClick(chat.clear)
+    chat.input:SetText("/clear")
+    chat.input.scripts.OnEnterPressed()
+    assert(#sent==1 and chat.input:GetText()=="")
     assert(#log.lines==0 and #BazUIGuildHistory.lines==0)
+    -- Explicit sync removes the clear cutoff, requests the newest page,
+    -- and restores server history without duplicating existing records.
+    assert(chat.clear.art.atlas=="bags-button-autosort-up" and chat.sync.art.atlas=="UI-RefreshButton")
+    local before=fetches
+    chat.sync.scripts.OnClick()
+    assert(fetches==before+1 and not BazUIGuildHistory.cleared and #log.lines==100)
+    assert(log.lines[100]:find("Post 525$"))
+    chat.sync.scripts.OnClick()
+    assert(#log.lines==100 and #BazUIGuildHistory.lines==100)
+    chat.clear.scripts.OnClick()
+    assert(#log.lines==0 and BazUIGuildHistory.cleared)
+    -- With an active server stream, a delayed local echo cannot create a
+    -- second line, even when two genuine server IDs have the same text.
+    now=base+526
+    local id=message(526,"Delayed repeat")
+    TestFire("CLUB_MESSAGE_ADDED",5,17,id)
+    now=base+550
+    TestFire("CHAT_MSG_GUILD","Delayed repeat","Friend")
+    TestFire("CHAT_MSG_GUILD","Delayed repeat","Friend")
+    assert(#BazUIGuildHistory.lines==1 and #log.lines==1)
+    now=base+551
+    local nextID=message(551,"Delayed repeat")
+    TestFire("CLUB_MESSAGE_ADDED",5,17,nextID)
+    assert(#BazUIGuildHistory.lines==2 and #log.lines==2)
+    chat.clear.scripts.OnClick(chat.clear)
+    subscribed=false
+    update("CLUB_STREAM_UNSUBSCRIBED")
+    -- Local events are ignored even when the server stream is unavailable.
     for _,id in ipairs({81,81,82}) do
         TestFire("CHAT_MSG_GUILD","Repeat","Friend","","","","",0,0,"",0,id)
     end
-    assert(#BazUIGuildHistory.lines==2)
-    chat.clear.scripts.OnClick(chat.clear)
+    assert(#BazUIGuildHistory.lines==0)
     chat.clear.scripts.OnClick(chat.clear)
     p:Switch("roster")
     assert(focused==0)
@@ -313,7 +378,254 @@ function f:ValidateDisplayMode() self.validated=true end
 function f:IsChatAccessible() return not self.muted end
 function f:SelectStream(id,stream) assert(id==self.club and self.validated and not self.muted); self.stream=stream end
 function f:SetDisplayMode(mode) self.mode=mode end
-local native=window.sideStrip.buttons["guild:community"]
+do
+    local queries=0
+    GUILDEVENT_TYPE_JOIN="%s joined"
+    GUILDEVENT_TYPE_PROMOTE="%s promoted %s to %s"
+    function QueryGuildEventLog() queries=queries+1 end
+    function GetNumGuildEvents() return 2 end
+    function GetGuildEventInfo(i)
+        if i==1 then return "promote","Leader","Member","Officer",0,0,0,1 end
+        return "join","Member",nil,nil,0,0,0,2
+    end
+    local tab=window.sideStrip.buttons["guild:log"]
+    p.guildLog:SetSize(1200,145)
+    tab.scripts.OnMouseUp(tab,"LeftButton",true)
+    assert(p.view=="log" and p.guildLog:IsVisible() and not p.chat:IsShown())
+    assert(queries==1 and #p.guildLog.log.lines==2)
+    local log=p.guildLog.log
+    assert(log:GetHeight()==44 and #log.rows==2)
+    assert(not log.rows[1].shade:IsShown() and log.rows[2].shade:IsShown())
+    GetNumGuildEvents=function() return 3 end
+    TestFire("GUILD_EVENT_LOG_UPDATE")
+    log.GetVerticalScroll=function() return 22 end
+    log.scripts.OnVerticalScroll()
+    assert(log.rows[1].shade:IsShown() and not log.rows[2].shade:IsShown())
+    assert(log.rows[2].text:GetText()=="Leader promoted Member to Officer")
+    GetNumGuildEvents=function() return 2 end
+    TestFire("GUILD_EVENT_LOG_UPDATE")
+    assert(p.guildLog.log.lines[1]=="Member joined" and p.guildLog.log.lines[2]=="Leader promoted Member to Officer")
+    locked=true
+    TestFire("ADDON_RESTRICTION_STATE_CHANGED")
+    assert(#p.guildLog.log.lines==0)
+    locked=false
+    p:Switch("roster")
+    assert(not p.guildLog:IsShown())
+end
+do
+    local c=p.communities
+    local toggles=0
+    Enum.ClubType={Character=1,BattleNet=2,Guild=3}
+    C_Club.ShouldAllowClubType=function(kind) return kind==1 end
+    local nativeFlow=false
+    AddCommunitiesFlow_IsShown=function() return nativeFlow end
+    AddCommunitiesFlow_Toggle=function() toggles=toggles+1; nativeFlow=not nativeFlow end
+    local function selectChannel(index)
+        local options={}
+        c.channels.menu(c.channels,{CreateRadio=function(_,label,checked,click)
+            options[#options+1]=click
+        end})
+        options[index]()
+    end
+    local focused,requests,sentMessage=0,0,nil
+    local ready=false
+    local groups={{clubId=50,name="Guild",memberCount=24},{clubId=60,name="Community",memberCount=12}}
+    local function message(club,stream,i)
+        -- Consecutive server positions sharing the same microsecond.
+        return {messageId={epoch=1798061720015000,position=149020488149535+i},author={name="Friend"},
+            content=("Club %d channel %d message %d"):format(club,stream,i)}
+    end
+    C_Club.GetSubscribedClubs=function() assert(not locked);return groups end
+    C_Club.GetStreams=function(club) return {{streamId=1,name="General",streamType=0},{streamId=2,name="Off-topic",streamType=4}} end
+    C_Club.IsSubscribedToStream=function() return true end
+    C_Club.FocusStream=function() focused=focused+1;return true end
+    C_Club.UnfocusStream=function() focused=focused-1 end
+    C_Club.GetMessageRanges=function(club,stream)
+        if not ready then return {} end
+        return {{oldestMessageId=message(club,stream,1).messageId,newestMessageId=message(club,stream,2).messageId}}
+    end
+    C_Club.RequestMoreMessagesBefore=function() requests=requests+1;return ready end
+    C_Club.GetMessagesBefore=function(club,stream) return {message(club,stream,1),message(club,stream,2)} end
+    C_Club.SendMessage=function(club,stream,text) sentMessage={club,stream,text} end
+    C_Club.GetClubMembers=function(club) return {1,2} end
+    C_Club.GetMemberInfo=function(club,id) return {name="Member "..id,presence=1} end
+    -- Retire the roster before any community API calls or history callbacks.
+    local refresh=c.Refresh
+    function c:Refresh(...)
+        assert(not p.search:IsVisible() and not p.filter:IsVisible() and not p.scroll:IsVisible(),
+            "roster still visible during Communities refresh")
+        assert(not p.headers[1]:IsVisible() and not p.divider:IsVisible() and not p.chat:IsVisible())
+        return refresh(self,...)
+    end
+    local previous=CommunitiesUtil.FindGuildStreamByType
+    CommunitiesUtil.FindGuildStreamByType=function() return 50,1 end
+    TestFire("CHAT_MSG_GUILD","Saved guild line","Friend")
+    local guildID=C_Club.GetGuildClubId
+    C_Club.GetGuildClubId=function() return 50 end
+    chatTab.scripts.OnMouseUp(chatTab,"LeftButton",true)
+    c.log:RefreshLayout()
+    assert(select(5,c.log.visibleLines[2]:GetPoint(1))==3 and c.log:CalculateLineSpacing()==15)
+    c.log.GetTop=function() return 100 end
+    local upper=c.log.visibleLines[2]
+    upper.GetTop=function() return 101 end
+    c.log:RefreshDisplay()
+    assert(not upper:IsShown() and c.log.visibleLines[1]:IsShown())
+    upper.GetTop=function() return 100 end
+    c.log:RefreshDisplay()
+    assert(upper:IsShown())
+    assert(select(4,c.log.testBar:GetPoint(1))==15 and select(4,c.log.testBar:GetPoint(2))==15)
+    assert(p.view=="chat" and p.selectedSideTab=="guild:chat" and c:IsVisible())
+    assert(#c.log.lines==0)
+    local guild,join=c.clubs.rows[1],c.clubs.rows[3]
+    local sidebar=c.clubs
+    local pane=sidebar.scroll:GetParent()
+    local top,header,edge=sidebar.background:GetPoint(1)
+    assert(top=="TOPLEFT" and header==pane.headerArt and edge=="BOTTOMLEFT")
+    assert(select(2,sidebar.background:GetPoint(2))==pane)
+    sidebar.bar:Show()
+    sidebar.bar.scripts.OnShow()
+    assert(select(4,sidebar.scroll:GetPoint())==-9)
+    sidebar.bar:Hide()
+    sidebar.bar.scripts.OnHide()
+    assert(select(4,sidebar.scroll:GetPoint())==0 and select(4,sidebar.scroll:GetPoint(2))==0)
+    assert(guild.item.guild and guild.selected.atlas=="communities-nav-button-green-pressed")
+    assert(join.item.join and not join.selected:IsShown() and toggles==0)
+    join.scripts.OnClick(join)
+    assert(toggles==1 and c.club==50 and focused==1)
+    assert(window.frame:GetFrameStrata()=="HIGH")
+    TestAdvance(.25)
+    assert(window.frame:GetFrameStrata()=="HIGH")
+    nativeFlow=false
+    TestAdvance(.25)
+    assert(window.frame:GetFrameStrata()=="DIALOG")
+    AddCommunitiesFlow_IsShown=nil
+    C_Club.ShouldAllowClubType=function() return false end
+    c:Refresh()
+    assert(not join:IsShown())
+    AddCommunitiesFlow_Toggle=nil
+    C_Club.ShouldAllowClubType=nil
+    assert(c:IsVisible() and c.club==50 and c.stream==1 and requests==1 and focused==1)
+    selectChannel(2)
+    assert(#c.log.lines==0 and c.empty:IsVisible())
+    TestAdvance(6.2)
+    assert(c.empty:GetText():find("Refresh"))
+    selectChannel(1)
+    assert(#c.log.lines==0)
+    CommunitiesUtil.FindGuildStreamByType=previous
+    C_Club.GetGuildClubId=guildID
+    ready=true
+    TestFire("CLUB_MESSAGE_HISTORY_RECEIVED",50,1)
+    assert(#c.log.lines==2 and c.log.lines[1]:find("Club 50"))
+    assert(c.log.lastColor[1]==.56 and c.log.lastColor[2]==.95 and c.log.lastColor[3]==.61)
+    assert(c.log.records[1].key=="1798061720015000:149020488149536")
+    assert(c.log.records[2].key=="1798061720015000:149020488149537")
+    c.clubs.rows[2].item.click(c.clubs.rows[2].item)
+    assert(c.log.lastColor[1]==.85 and c.log.lastColor[2]==.95 and c.log.lastColor[3]==1)
+    assert(c.club==60 and focused==1 and #c.log.lines==2 and c.log.lines[1]:find("Club 60"))
+    do
+        local oldInfo=C_Club.GetClubInfo
+        local allowed,invited=true,nil
+        C_Club.GetClubInfo=function(id) if id==60 then return {clubType=Enum.ClubType.Character,memberCount=12} end return oldInfo(id) end
+        C_Club.GetClubPrivileges=function() return {canSendInvitation=allowed} end
+        C_Club.SendCharacterInvitation=function(id,name) invited={id,name} end
+        c:Refresh()
+        assert(c.invite:IsShown())
+        c.invite.scripts.OnClick()
+        c.inviteDialog.input:SetText("Newfriend-Realm")
+        allowed=false
+        c.inviteDialog.send.scripts.OnClick()
+        assert(not invited and c.inviteDialog:IsShown())
+        allowed=true
+        c.inviteDialog.send.scripts.OnClick()
+        assert(invited[1]==60 and invited[2]=="Newfriend-Realm" and not c.inviteDialog:IsShown())
+        C_Club.GetClubInfo=oldInfo
+        C_Club.GetClubPrivileges,C_Club.SendCharacterInvitation=nil,nil
+        c:Refresh()
+        assert(not c.invite:IsShown())
+    end
+    selectChannel(2)
+    assert(c.stream==2 and c.log.lines[1]:find("channel 2"))
+    TestFire("CLUB_MESSAGE_ADDED",50,1)
+    assert(#c.log.lines==2 and c.log.lines[1]:find("Club 60"))
+    TestFire("CLUB_MESSAGE_ADDED",60,2)
+    assert(#c.log.lines==2)
+    assert(c.send.disabled and c.log.lines[1]:find("12:34"))
+    c.input:SetText("   ")
+    c.input.scripts.OnTextChanged()
+    assert(c.send.disabled)
+    c.input:SetText("Hello community")
+    c.input.scripts.OnTextChanged()
+    assert(not c.send.disabled)
+    c.send.scripts.OnClick()
+    assert(sentMessage[1]==60 and sentMessage[2]==2 and sentMessage[3]=="Hello community")
+    c.input:SetText("Draft")
+    assert(c.input:IsVisible() and c.search:IsVisible() and c.log:IsVisible())
+    assert(c.memberList.scroll:IsVisible() and #c.memberList.rows==11)
+    assert(c.memberList.rows[1]:IsShown() and c.memberList.rows[1].item.title=="Member 1" and focused==1)
+    C_Club.GetMemberInfo=function(_,id) return {name="Member "..id,presence=id==1 and 3 or 4} end
+    c:Refresh()
+    assert(c.memberList.rows[1].item.title=="Member 2" and c.memberList.rows[1].item.sub:find("Away"))
+    local options={}
+    c.filter.menu(c.filter,{CreateRadio=function(_,name,_,choose) options[name]=choose end})
+    options["Online only"]()
+    assert(c.memberList.rows[1].item.title=="Member 2" and not c.memberList.rows[2]:IsShown())
+    options["All members"]()
+    c.search:SetText("MEMBER 1")
+    c.search.scripts.OnTextChanged()
+    assert(c.memberList.rows[1].item.sub:find("Offline") and not c.memberList.rows[2]:IsShown())
+    assert(focused==1 and #c.log.lines==2 and c.input:GetText()=="Draft")
+    assert(c.memberList.scroll:IsVisible() and c.search:IsVisible())
+    selectChannel(1)
+    assert(c.input:IsVisible() and c.input:GetText()=="" and focused==1 and c.stream==1)
+    local count=60
+    C_Club.GetMessagesBefore=function(club,stream)
+        local lines={}
+        for i=1,count do lines[i]=message(club,stream,i) end
+        return lines
+    end
+    TestFire("CLUB_MESSAGE_ADDED",60,1)
+    c.log:SetScrollOffset(6)
+    count=61
+    TestFire("CLUB_MESSAGE_ADDED",60,1)
+    assert(c.log:GetScrollOffset()==7 and c.latest:IsVisible())
+    c.latest.scripts.OnClick()
+    assert(c.log:GetScrollOffset()==0 and not c.latest:IsVisible())
+    c.search:SetText("")
+    C_Club.GetClubMembers=function() return ids end
+    c:Refresh()
+    assert(#c.memberList.rows==11 and #c.memberList.items==48)
+    c.memberList.scroll.GetVerticalScroll=function() return 44*37 end
+    c.memberList.scroll.scripts.OnVerticalScroll()
+    assert(c.memberList.rows[11].item==c.memberList.items[48])
+    c.input:SetText("Private draft")
+    locked=true
+    update("ADDON_RESTRICTION_STATE_CHANGED")
+    assert(c.club==nil and focused==0 and #c.log.lines==0 and c.send.disabled)
+    assert(c.input:GetText()=="" and c.filter.disabled and c.sync.disabled)
+    locked=false
+    p:Switch("roster")
+    assert(not c:IsShown() and focused==0)
+    assert(p.search:IsVisible() and p.scroll:IsVisible() and p.divider:IsVisible())
+    C_Club.GetSubscribedClubs=nil
+    C_Club.GetClubMembers=function() return ids end
+    C_Club.GetMemberInfo=function(id,i) assert(id==5);return roster[i] end
+    print("Communities passed: selector, channels, history, message IDs, send, members and restrictions")
+end
+assert(not p.sideTabIDs.management)
+assert(p:Switch("management")==false)
+local leader=false
+IsGuildLeader=function() return leader end
+C_GuildInfo.IsGuildOfficer=function() return false end
+leader=true
+p:Refresh()
+local native=assert(window.sideStrip.buttons["guild:management"])
+assert(native:IsShown())
+p:Switch("management")
+leader=false
+p:Refresh()
+assert(p.view=="roster" and not native:IsShown())
+leader=true
+p:Refresh()
 native.scripts.OnMouseUp(native,"LeftButton",true)
 assert(p.management:IsVisible() and not f:IsShown() and f:GetParent()==UIParent)
 update()
@@ -346,23 +658,23 @@ end
 assert(not f:IsShown() and f:GetParent()==UIParent and f:GetScale()==.95 and f:IsToplevel())
 local point,relative,_,x,y=f:GetPoint(1)
 assert(point=="TOPLEFT" and relative==UIParent and x==32 and y==-25)
-p:Switch("community")
+p:Switch("management")
 assert(not f:IsShown() and f:GetParent()==UIParent)
 p:Switch("roster")
 chatTab.scripts.OnMouseUp(chatTab,"LeftButton",true)
 assert(not f:IsShown() and f:GetParent()==UIParent and p.chat:IsVisible())
 p:Switch("roster")
 locked=true
-p:Switch("community")
+p:Switch("management")
 assert(not f:IsShown())
 locked=false
 p:Switch("roster")
 f:Show()
-p:Switch("community")
+p:Switch("management")
 assert(f:GetParent()==UIParent and f:IsShown())
 p:Switch("roster")
 f:Hide()
-p:Switch("community")
+p:Switch("management")
 window:SelectTab("quests")
 assert(not f:IsShown() and f:GetParent()==UIParent)
 window:SelectTab("guild")
