@@ -335,12 +335,17 @@ local function Capacity(skill,id)
     local info=api.GetRecipeInfo(id)
     if not info or not info.learned then return 0,"Recipe not learned." end
     local current=api.GetBaseProfessionInfo()
-    if (current and current.professionID and current.professionID~=skill.line)
-        or api.IsTradeSkillLinked() or api.IsTradeSkillGuild() or api.IsNPCCrafting()
-        or not api.IsRecipeInSkillLine(id,skill.line) then return 0,"Open your profession to craft." end
-    if info.disabledReason or info.disabled then
-        return 0,info.disabledReason or "Recipe unavailable."
+    if ExternalSource() then return 0,"Choose your own profession to craft." end
+    local line=current and current.professionID
+    if line and line>0 and line~=skill.line and current.parentProfessionID~=skill.line then
+        return 0,"Select "..skill.title.." to craft."
     end
+    if not api.IsRecipeInSkillLine(id,skill.line)
+        and not (line and line>0 and line~=skill.line and api.IsRecipeInSkillLine(id,line)) then
+        return 0,"Select "..skill.title.." to craft."
+    end
+    if info.disabledReason and info.disabledReason~="" then return 0,info.disabledReason end
+    if info.disabled then return 0,"Recipe unavailable." end
     local form=api.GetRecipeSchematic(id,false)
     local complex="Choose the target or materials in Open Recipe."
     if info.isRecraft or info.supportsQualities or not form or form.recipeType~=Enum.TradeskillRecipeType.Item
@@ -611,18 +616,61 @@ local function FinishRequest(page)
     if request and request.frame then request.frame:SetAlpha(request.alpha) end
 end
 
--- Only a player selection may request a missing list. Never open from a
--- refresh, bag event or timer. Leave existing and linked windows alone.
+-- Hiding ProfessionsFrame calls CloseTradeSkill. Keep only a book opened
+-- by this page offscreen while crafting, with its original layout saved.
+local function ParkBook(page,request)
+    local frame=request.frame
+    if not frame or frame~=ProfessionsFrame or not frame:IsShown() or InCombatLockdown() then return end
+    local book={frame=frame,line=request.line,points={},clamped=frame:IsClampedToScreen()}
+    for i=1,frame:GetNumPoints() do book.points[i]={frame:GetPoint(i)} end
+    page.book=book
+    if book.clamped then frame:SetClampedToScreen(false) end
+    frame:ClearAllPoints()
+    frame:SetPoint("BOTTOMLEFT",UIParent,"TOPRIGHT",64,64)
+end
+
+local function ReleaseBook(page,close)
+    local book=page.book
+    if not book then return end
+    if InCombatLockdown() then
+        book.pending=true
+        book.close=close
+        return
+    end
+    page.book=nil
+    local frame=book.frame
+    local point,parent,relative,x,y=frame:GetPoint(1)
+    if point=="BOTTOMLEFT" and parent==UIParent and relative=="TOPRIGHT" and x==64 and y==64 then
+        frame:ClearAllPoints()
+        for _,anchor in ipairs(book.points) do frame:SetPoint(unpack(anchor,1,5)) end
+    end
+    if book.clamped then frame:SetClampedToScreen(true) end
+    if close and frame:IsShown() and not ExternalSource() then
+        local current=api.GetBaseProfessionInfo()
+        if current and (current.professionID==book.line or current.parentProfessionID==book.line) then
+            HideUIPanel(frame)
+        end
+    end
+end
+
+-- Only user clicks start a session. A cached list does not activate crafting.
 local function RequestList(page,clickedSkill,selectSkill,force)
     local skill=clickedSkill or page.skill
     if not skill or not skill.canOpen or (page.overview and not clickedSkill) or page.loading or InCombatLockdown()
-        or ExternalSource() or (ProfessionsFrame and ProfessionsFrame:IsShown()) then return end
-    local partial=BazUIWindowDB.partialRecipeLists
-    local recipes=clickedSkill and Recipes(skill,page.view) or page.recipes
-    if not force and #recipes>0 and not (partial and partial[skill.line]) then
-        local stale=false
-        for _,r in ipairs(recipes) do if r.cached then stale=true; break end end
-        if not stale then return end
+        or ExternalSource() then return end
+    if page.book then
+        if page.book.line==skill.line and page.book.frame:IsShown() and not force then return end
+        ReleaseBook(page,true)
+    end
+    if ProfessionsFrame and ProfessionsFrame:IsShown() then return end
+    if not api.CraftRecipe and not force then
+        local partial=BazUIWindowDB.partialRecipeLists
+        local recipes=clickedSkill and Recipes(skill,page.view) or page.recipes
+        if #recipes>0 and not (partial and partial[skill.line]) then
+            local stale=false
+            for _,r in ipairs(recipes) do if r.cached then stale=true; break end end
+            if not stale then return end
+        end
     end
     -- Prepare the frame before TRADE_SKILL_SHOW without moving its anchors.
     if not ProfessionsFrame and ProfessionsFrame_LoadUI then ProfessionsFrame_LoadUI() end
@@ -721,6 +769,7 @@ end
 local function Choose(page,id,request)
     if not request then FinishRequest(page) end
     if id=="overview" then
+        ReleaseBook(page,true)
         page.overview=true
         page.search:ClearFocus()
         page.quantity:ClearFocus()
@@ -729,6 +778,7 @@ local function Choose(page,id,request)
     end
     local skill = page.skills[tonumber(id)]
     if not skill then return false end
+    if page.book and page.book.line~=skill.line then ReleaseBook(page,true) end
     page.overview=false
     page.category=nil
     page.quantity:ClearFocus()
@@ -1269,6 +1319,7 @@ function host.BuildProfessionsPage(page)
         if not page.selected or page.current.cached then
             RequestList(page,nil,nil,true)
         else
+            ReleaseBook(page,false)
             api.OpenRecipe(page.selected)
             host.Window:Hide()
         end
@@ -1312,6 +1363,7 @@ function host.BuildProfessionsPage(page)
             if host.Window.activeTab=="professions" then host.Window:UpdateSideTabs(self) end
         end
         if not skill then self.overview=true end
+        if self.book and (self.overview or self.book.line~=skill.line) then ReleaseBook(self,true) end
         self.abilityPanel:Hide()
         home:SetShown(self.overview)
         left:SetShown(not self.overview)
@@ -1349,14 +1401,16 @@ function host.BuildProfessionsPage(page)
         self.rankBar.tooltipText=skill and ("%s   %d / %d   (%d%%)"):format(skill.title,skill.rank,skill.cap,math.floor(fraction*100+.5))
         if skill and GameTooltip:IsOwned(self.rankBar) then GameTooltip:SetText(self.rankBar.tooltipText) end
         local source,loaded=ObserveOpenSkill()
+        if self.book and (not self.book.frame:IsShown() or source~=self.book.line or ExternalSource()) then
+            ReleaseBook(self,false)
+        end
         self.recipes=Recipes(skill,self.view)
         if self.loading and (self.loading.line~=skill.line or ExternalSource()) then FinishRequest(self) end
         local live=false
         for _,r in ipairs(self.recipes) do if not r.cached then live=true; break end end
-        if self.loading and source==skill.line and loaded and live then
-            if not InCombatLockdown() and self.loading.frame==ProfessionsFrame and ProfessionsFrame and ProfessionsFrame:IsShown() then
-                HideUIPanel(ProfessionsFrame)
-            end
+        if self.loading and source==skill.line and loaded and live
+            and (not self.loading.frame or self.loading.frame:IsShown()) then
+            ParkBook(self,self.loading)
             FinishRequest(self)
         end
         if not skill.canOpen and #self.recipes==0 and skill.spells>0
@@ -1372,7 +1426,14 @@ function host.BuildProfessionsPage(page)
         Render(self,reset)
     end
     page:SetScript("OnShow",function(self) self:Refresh() end)
-    page:SetScript("OnHide",function(self) FinishRequest(self); search:ClearFocus(); quantity:ClearFocus() end)
+    page:SetScript("OnHide",function(self)
+        -- A fresh profession click is needed to start a new crafting session.
+        if self.book or self.loading then self.overview=true end
+        FinishRequest(self)
+        ReleaseBook(self,true)
+        search:ClearFocus()
+        quantity:ClearFocus()
+    end)
     local elapsed=0
     page:SetScript("OnUpdate",function(self,dt)
         if self.waiting and self.current then
@@ -1384,6 +1445,7 @@ function host.BuildProfessionsPage(page)
         "TRADE_SKILL_SHOW","TRADE_SKILL_CLOSE","TRADE_SKILL_DATA_SOURCE_CHANGED","BAG_UPDATE_DELAYED","ITEM_DATA_LOAD_RESULT",
         "PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}) do page:RegisterEvent(event) end
     page:SetScript("OnEvent",function(self,event,id,ok)
+        if event=="PLAYER_REGEN_ENABLED" and self.book and self.book.pending then ReleaseBook(self,self.book.close) end
         if event=="PLAYER_REGEN_DISABLED" then FinishRequest(self) end
         if not self:IsVisible() then return end
         if event=="ITEM_DATA_LOAD_RESULT" and (not ok or not self.pending[id]) then return end

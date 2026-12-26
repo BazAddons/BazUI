@@ -52,7 +52,7 @@ Open `/bazui tab professions` for an overview of both primary professions, Cooki
 
 Click an ability to use it or drag its icon onto a bar. Crafting abilities on the overview open the recipe browser. Skills without crafting recipes have an ability view with spell descriptions. **Unlearn** opens the game's confirmation for a primary profession.
 
-Choose a profession on the overview or side tabs to load recipes. BazUI remembers recipe IDs between sessions and checks learned status and materials live. If the list is missing, BazUI requests it from Forever with the original window temporarily transparent. After two seconds BazUI restores normal visibility even if loading stalls. If loading fails, use **Open Profession**. BazUI skips automatic requests during combat or while another profession window is open.
+Choose a profession on the overview or side tabs to start crafting. BazUI keeps the game's profession window open offscreen while you work, even when the recipes are already cached. Leaving the page closes the session BazUI opened. **Open Recipe** hands the active session back to Blizzard's window. BazUI leaves existing profession windows alone and defers layout changes during combat.
 
 Click a category heading to collapse or expand it. Search by recipe name or category to reveal matches, including those in collapsed groups. Clear the search to restore the previous layout. **Filters** lets you view learned or unlearned recipes, narrow the list to favorites, tracked recipes or skill gains, and sort within categories by name, difficulty or craftable count.
 

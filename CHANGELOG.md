@@ -1,3 +1,7 @@
+# BazUI v005
+
+- Craft one or all from the professions panel while the native crafting session remains active.
+
 # BazUI v004
 
 - Guild and community chat now combine repeated history updates into one refresh. Fixed a blocked action when showing community icons.

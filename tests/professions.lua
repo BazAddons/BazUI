@@ -291,6 +291,20 @@ p.ready.scripts.OnClick(p.ready)
 local tab=window.sideStrip.buttons["professions:2"]
 local originalFrame=ProfessionsFrame
 ProfessionsFrame=CreateFrame("Frame")
+ProfessionsFrame:SetPoint("TOPLEFT",UIParent,"TOPLEFT",50,-30)
+ProfessionsFrame:SetClampedToScreen(true)
+function ProfessionsFrame:IsClampedToScreen() return self.clamped end
+local function CheckBook(parked)
+    local point,parent,relative,x,y=ProfessionsFrame:GetPoint()
+    assert(parent==UIParent and ProfessionsFrame:GetNumPoints()==1)
+    if parked then
+        assert(p.book and ProfessionsFrame:IsShown() and not ProfessionsFrame.clamped)
+        assert(point=="BOTTOMLEFT" and relative=="TOPRIGHT" and x==64 and y==64)
+    else
+        assert(not p.book and ProfessionsFrame.clamped)
+        assert(point=="TOPLEFT" and relative=="TOPLEFT" and x==50 and y==-30)
+    end
+end
 local alpha=.85
 function ProfessionsFrame:GetAlpha() return alpha end
 function ProfessionsFrame:SetAlpha(value) alpha=value end
@@ -331,9 +345,12 @@ do
     -- No second event when the client finishes resolving learned flags.
     TestAdvance(.3)
     assert(not p.loading and #p.recipes==13 and p.selected==1230564 and alpha==.85)
-    assert(not ProfessionsFrame:IsShown() and BazUIWindowDB.recipeIDs[171][all[197]])
+    CheckBook(true)
+    assert(BazUIWindowDB.recipeIDs[171][all[197]])
+    ProfessionsFrame:Hide()
     active=nil
     fire("TRADE_SKILL_CLOSE")
+    CheckBook(false)
     assert(#p.recipes==13 and p.current.name=="Mana Well")
     readable=false
     p:Refresh()
@@ -350,6 +367,8 @@ do
     ProfessionsFrame:Show()
     fire("TRADE_SKILL_LIST_UPDATE")
     assert(not p.loading and not p.current.cached and p.batch:IsShown() and window.frame:IsShown())
+    CheckBook(true)
+    ProfessionsFrame:Hide()
     active=nil
     UnitGUID=oldGuid
     api.GetRecipeInfo,api.GetFilteredRecipeIDs,GetProfessionInfo=oldInfo,oldFiltered,oldProf
@@ -363,13 +382,91 @@ assert(alpha==0)
 active=185
 ProfessionsFrame:Show()
 fire("TRADE_SKILL_LIST_UPDATE")
-assert(not p.loading and p.selected==15 and not ProfessionsFrame:IsShown())
+assert(not p.loading and p.selected==15)
+CheckBook(true)
 assert(alpha==.85)
 assert(BazUIWindowDB.recipeIDs[185][15])
-active=nil
 opened=nil
 tab.scripts.OnMouseUp(tab,"LeftButton",true)
 assert(p.selected==15 and not opened)
+window.sideActions["professions:overview"]()
+CheckBook(false)
+assert(not ProfessionsFrame:IsShown())
+active=nil
+-- A readable cached list still needs a live book. Forever can report a
+-- sub-profession for the session while the tab uses its parent.
+do
+    local base,req,form,member=api.GetBaseProfessionInfo,api.GetRecipeRequirements,api.GetRecipeSchematic,api.IsRecipeInSkillLine
+    local casts={}
+    function api.GetBaseProfessionInfo()
+        if active==164 then return {professionID=1000,parentProfessionID=164} end
+        return base()
+    end
+    function api.IsRecipeInSkillLine(id,line) return id==11 and line==1000 end
+    function api.GetRecipeRequirements() return {} end
+    function api.GetRecipeSchematic(id)
+        local s=form(id)
+        s.recipeType,s.outputItemID=1,888
+        return s
+    end
+    function api.CraftRecipe(id,n)
+        assert(id==11 and active==164)
+        CheckBook(true)
+        casts[#casts+1]=n
+    end
+    local function OpenSmith()
+        window.sideActions["professions:1"]()
+        assert(opened==164 and p.loading)
+        active=164
+        ProfessionsFrame:Show()
+        fire("TRADE_SKILL_LIST_UPDATE")
+        CheckBook(true)
+    end
+    local oldFiltered=api.GetFilteredRecipeIDs
+    api.GetFilteredRecipeIDs=function() return {11} end
+    OpenSmith()
+    p.craft.scripts.OnClick()
+    p.all.scripts.OnClick()
+    assert(#casts==2 and casts[1]==1 and casts[2]==2)
+    TestCombat=true
+    p.craft.scripts.OnClick()
+    p.scripts.OnHide(p)
+    assert(#casts==2 and p.book.pending and p.overview)
+    TestCombat=false
+    fire("PLAYER_REGEN_ENABLED")
+    CheckBook(false)
+    assert(not ProfessionsFrame:IsShown())
+    active=nil
+    p.scripts.OnShow(p)
+    assert(p.overview and not p.loading)
+    OpenSmith()
+    tab.scripts.OnMouseUp(tab,"LeftButton",true)
+    CheckBook(false)
+    assert(opened==185 and p.loading and not ProfessionsFrame:IsShown())
+    active=185
+    ProfessionsFrame:Show()
+    api.GetFilteredRecipeIDs=oldFiltered
+    fire("TRADE_SKILL_LIST_UPDATE")
+    CheckBook(true)
+    linked=true
+    fire("TRADE_SKILL_DATA_SOURCE_CHANGED")
+    CheckBook(false)
+    assert(ProfessionsFrame:IsShown())
+    linked=false
+    ProfessionsFrame:Hide()
+    active=nil
+    api.GetFilteredRecipeIDs=function() return {11} end
+    OpenSmith()
+    p.action.scripts.OnClick()
+    CheckBook(false)
+    assert(opened==11 and ProfessionsFrame:IsShown())
+    ProfessionsFrame:Hide()
+    active,opened=nil,nil
+    api.GetBaseProfessionInfo,api.GetRecipeRequirements,api.GetRecipeSchematic,api.IsRecipeInSkillLine=base,req,form,member
+    api.GetFilteredRecipeIDs,api.CraftRecipe=oldFiltered,nil
+    BazUI:OpenTab("professions")
+    window.sideActions["professions:overview"]()
+end
 BazUIWindowDB.recipeIDs[185]=nil
 ProfessionsFrame:Show()
 tab.scripts.OnMouseUp(tab,"LeftButton",true)
