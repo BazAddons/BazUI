@@ -158,6 +158,144 @@ tab.scripts.OnMouseUp(tab,"LeftButton",true)
 assert(p.view=="info" and #p.results==3 and p.results[2].count==23)
 assert(p.blocks[2].text:GetText()=="Welcome!")
 assert(p.blocks[2].frame:IsVisible() and not p.profile:IsShown())
+-- Use invented invite codes only. Exercise the actual Guild Information
+-- tab, native button callback, dialog focus and selection without a clipboard.
+do
+    local initial,oldInfo,oldSecret=C_GuildInfo.GetInfoText,GetGuildInfo,issecretvalue
+    local view=assert(p.discord,"missing Discord copy control")
+    local widget=getmetatable(UIParent)
+    local focus,clear,selectAll=widget.SetFocus,widget.ClearFocus,widget.HighlightText
+    local focused,selected
+    function widget:SetFocus() focused=self end
+    function widget:ClearFocus() if focused==self then focused=nil end end
+    function widget:HighlightText(first,last)
+        assert(self==focused and self:IsVisible() and not first and not last)
+        selected=self:GetText()
+    end
+    local private={}
+    function issecretvalue(v) return v==private or oldSecret(v) end
+    local text
+    C_GuildInfo.GetInfoText=function() assert(not locked and joined); return text end
+    local function show(value)
+        text=value
+        update()
+    end
+    local function click(b) b.scripts.OnClick(b,"LeftButton") end
+    local function copy(b,expected)
+        selected=nil
+        click(b)
+        local d=view.dialog
+        assert(d:IsVisible() and focused==d.input and selected==expected and d.input:GetText()==expected)
+        assert(d.hint:GetText():find("Ctrl+C",1,true) and d.hint:GetText():find("Cmd+C",1,true))
+        return d
+    end
+    local function closed()
+        assert(not view.dialog:IsShown() and not view.dialog.url and view.dialog.input:GetText()=="" and not focused)
+    end
+    local a="https://DiScOrD.gg/Fake_Aa9-x"
+    local b="https://discord.com/invite/MockZ9"
+    local lead="|cffffcc66Guild Disc:|r"
+    local tail="Guild bank\n\n  Ask an officer."
+    local source=lead.."\r\n  "..a.."  \r\n"..tail
+    show(source)
+    local first=view.buttons[1]
+    assert(first:IsVisible() and first:GetText()=="Copy Discord Link" and not view.dialog)
+    assert(p.about==source and p.blocks[2].text:GetText()=="" and p.blocks[1].text:GetText()=="Raid tonight")
+    assert(view.labels[1]:GetText()==lead and view.labels[2]:GetText()==tail)
+    local function top(obj) return -select(5,obj:GetPoint(1)) end
+    assert(top(view.labels[1])==48 and top(first)>48+view.labels[1]:GetStringHeight())
+    assert(top(view.labels[2])>top(first)+first:GetHeight())
+    local blockY=-p.blocks[2].frame.points[1][3]
+    assert(p.detailBody:GetHeight()>=blockY+top(view.labels[2])+14)
+    local d=copy(first,a)
+    update("CLUB_MEMBER_PRESENCE_UPDATED")
+    assert(d:IsVisible() and focused==d.input and d.input:GetText()==a)
+    d.input:SetText("mistyped")
+    d.input.scripts.OnTextChanged(d.input,true)
+    assert(d.input:GetText()==a and selected==a)
+    d.input.scripts.OnEscapePressed()
+    closed()
+    local inline="Meet here ("..b.."), then raid."
+    show(inline.."\n<discord.gg/Fake_Aa9-x>\nhttps://DISCORD.gg/Fake_Aa9-x\nDISCORD.COM/invite/mockz9")
+    assert(view.labels[1]:GetText()==inline and #view.buttons==3 and view.buttons[1]==first)
+    assert(first:GetText()=="Copy Discord Link 1" and view.buttons[3]:GetText()=="Copy Discord Link 3")
+    assert(copy(first,b)==d)
+    copy(view.buttons[2],"https://discord.gg/Fake_Aa9-x")
+    copy(view.buttons[3],"https://DISCORD.COM/invite/mockz9")
+    click(d.done)
+    closed()
+    -- Simulate a wrapped paragraph above the button and a color span across it.
+    local wrap=string.rep("Long guild notes ",19)
+    local prefix="|cff00aa88"
+    view.labels[1].GetStringHeight=function() return 164 end
+    show(prefix..wrap.."\n"..a.."\nEnd|r")
+    assert(view.labels[1]:GetText()==prefix..wrap and view.labels[2]:GetText()==prefix.."End|r")
+    assert(top(first)==48+164+7 and p.detailBody:GetHeight()>=blockY+top(view.labels[2])+14)
+    view.labels[1].GetStringHeight=nil
+    show(prefix..a.."|r\n"..a)
+    assert(first:GetText()=="Copy Discord Link" and not view.labels[1]:IsShown())
+    copy(first,a)
+    show("http://discord.com/invite/FakeTest/")
+    closed()
+    copy(first,"https://discord.com/invite/FakeTest/")
+    d.input.scripts.OnEnterPressed()
+    closed()
+    local unsafe={
+        "notdiscord.gg/Fake", "https://evil.discord.gg/Fake", "https://discord.gg.example/Fake",
+        "https://example.org/discord.gg/Fake", "https://discord.gg@evil.test/Fake",
+        "https://evil.test@discord.gg/Fake", "https://discord.com/invite/Fake/other",
+        "https://discord.gg/Fake?next=evil", "discord.gg/Fake#x", "discord.gg/Fake%2Fother",
+        "discord.gg/Fake.other", "discord.gg:443/Fake", "discord.gg/", "discord.com/Fake",
+        "ftp://discord.gg/Fake", "//discord.gg/Fake", "|Hurl:x|h discord.gg/Fake |h",
+    }
+    for _,value in ipairs(unsafe) do
+        show(value)
+        assert(p.blocks[2].text:GetText()==value and not first:IsVisible() and not first.url)
+        click(first)
+        closed()
+    end
+    show(a)
+    assert(not view.buttons[2]:IsVisible() and not view.buttons[2].url)
+    text=b -- the guild notice changed before its event arrived
+    click(first)
+    closed()
+    update()
+    copy(first,b)
+    show(private)
+    closed()
+    assert(not first:IsVisible() and p.blocks[2].text:GetText()=="No guild information posted.")
+    show(a)
+    locked=true
+    click(first)
+    closed()
+    update("ADDON_RESTRICTION_STATE_CHANGED")
+    assert(not first:IsVisible())
+    locked=false
+    update("ADDON_RESTRICTION_STATE_CHANGED")
+    GetGuildInfo=function() return "Elsewhere" end
+    click(first)
+    closed()
+    GetGuildInfo=oldInfo
+    local long="https://discord.gg/"..string.rep("Ab",90)
+    show(long)
+    copy(first,long)
+    p:Switch("roster")
+    closed()
+    assert(not first:IsVisible() and not first.url and not view.source)
+    tab.scripts.OnMouseUp(tab,"LeftButton",true)
+    copy(first,long)
+    p.scripts.OnHide(p)
+    closed()
+    p.scripts.OnShow(p)
+    local frames=#TestFrames
+    for _=1,6 do show(source); show(a.."\n"..b); copy(first,a); click(d.done) end
+    assert(#TestFrames==frames and view.dialog==d)
+    widget.SetFocus,widget.ClearFocus,widget.HighlightText=focus,clear,selectAll
+    C_GuildInfo.GetInfoText,issecretvalue=initial,oldSecret
+    update()
+    assert(p.blocks[2].text:GetText()=="Welcome!" and not first:IsVisible())
+    print("Guild invite copy passed: direct hosts, case, duplicates, layout, selection, staleness, restrictions and reuse")
+end
 p.rows[1].scripts.OnClick(p.rows[1])
 assert(p.view=="roster" and #p.results==1 and p.selected.level==1)
 assert(all.selected() and not online.selected())

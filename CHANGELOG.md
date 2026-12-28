@@ -1,3 +1,8 @@
+# BazUI v006
+
+- Track raid attunement requirements and character progress in the new Attunements tab in the Quest Journal.
+- Click a Discord invite in Guild Information to open a copy dialog.
+
 # BazUI v005
 
 - Craft one or all from the professions panel while the native crafting session remains active.

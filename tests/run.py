@@ -7,6 +7,7 @@ lua = LuaRuntime(unpack_returned_tuples=True)
 lua.execute((root / "tests/stubs.lua").read_text(encoding="utf8"))
 lua.execute((root / "tests/mocks.lua").read_text(encoding="utf8"))
 private = lua.table()
+check_attunements = lua.compile((root / "tests/attunements.lua").read_text(encoding="utf8"), name="attunements.lua")(private)
 for line in (root / "BazUI.toc").read_text(encoding="utf8").splitlines():
     if line and not line.startswith("#"):
         lua.compile((root / line.replace(chr(92), "/")).read_text(encoding="utf8"), name=line)("BazUI", private)
@@ -15,6 +16,7 @@ lua.execute((root / "tests/modes.lua").read_text(encoding="utf8"))
 lua.execute((root / "tests/spellbook.lua").read_text(encoding="utf8"))
 lua.execute((root / "tests/professions.lua").read_text(encoding="utf8"))
 lua.execute((root / "tests/quests.lua").read_text(encoding="utf8"))
+check_attunements()
 lua.execute((root / "tests/collections.lua").read_text(encoding="utf8"))
 lua.execute((root / "tests/guild.lua").read_text(encoding="utf8"))
 lua.compile("""

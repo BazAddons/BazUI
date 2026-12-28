@@ -534,6 +534,151 @@ local function Banner(parent)
     return flag
 end
 
+-- Only whole, direct invite addresses. Matching a substring here could
+-- turn a different site's path, a username or a lookalike host into a link.
+local function DiscordInvite(token)
+    local scheme,address=token:match("^([a-zA-Z]+)://(.+)$")
+    if scheme and scheme:lower()~="https" and scheme:lower()~="http" then return end
+    address=address or token
+    local domain,path=address:match("^([a-zA-Z.]+)/(.+)$")
+    if not domain then return end
+    domain=domain:lower()
+    local code
+    if domain=="discord.gg" then code=path:match("^([a-zA-Z0-9_%-]+)/?$")
+    elseif domain=="discord.com" then code=path:match("^invite/([a-zA-Z0-9_%-]+)/?$") end
+    if code then return "https://"..address,domain.."/"..code end
+end
+
+-- Keep paragraphs together so normal wrapping, blank lines and colors are
+-- preserved. Replace a lone invite. Keep inline prose above its buttons.
+local function DiscordParts(text)
+    local parts,lines,seen,n={},{},{},0
+    local color=""
+    local function Flush()
+        if #lines==0 then return end
+        local run=color..table.concat(lines,"\n")
+        parts[#parts+1]={text=run}
+        -- A color span may continue below an inserted button.
+        for pos in run:gmatch("()|[cr]") do
+            color=run:match("^|c%x%x%x%x%x%x%x%x",pos) or run:match("^|cn[%w_]+:",pos) or ""
+        end
+        lines={}
+    end
+    for line in (text:gsub("\r\n?","\n").."\n"):gmatch("([^\n]*)\n") do
+        lines[#lines+1]=line
+        if line:lower():find("discord.",1,true) and not line:find("|[HTAK]") then
+            local single=line:match("^%s*(%S+)%s*$")
+            for word in line:gmatch("%S+") do
+                local token=word:gsub("^[<%(\"'%[]+",""):gsub("[>%)\"'%].,;!]+$","")
+                token=token:match("^|c%x%x%x%x%x%x%x%x(.+)|r$") or token
+                local url,id=DiscordInvite(token)
+                if url and single==word then lines[#lines]=nil end
+                if url and not seen[id] then
+                    Flush()
+                    seen[id]=true
+                    n=n+1
+                    parts[#parts+1]={url=url,index=n}
+                end
+            end
+        end
+    end
+    Flush()
+    return parts,n
+end
+
+local function CopyDiscordDialog(page)
+    local dialog=host:CreateWindow({parent=page,title="Copy Discord Link",width=434,height=148,
+        style="game",strata="FULLSCREEN_DIALOG",movable=false,escape=false})
+    local input=CreateFrame("EditBox",nil,dialog.content,"InputBoxTemplate")
+    dialog.input=input
+    input:SetSize(374,26)
+    input:SetPoint("TOP",dialog,"TOP",0,-43)
+    input:SetAutoFocus(false)
+    input:SetJustifyH("LEFT")
+    input:SetTextInsets(8,8,0,0)
+    dialog.hint=Label(dialog.content,"GameFontHighlight","TOP",0,-49,388,"CENTER")
+    dialog.hint:SetText("Press Ctrl+C or Cmd+C to copy.")
+    local function Close() dialog:Hide() end
+    dialog.done=Button(dialog.content,"Done",120,"BOTTOM",0,6,Close)
+    input:SetScript("OnEscapePressed",Close)
+    input:SetScript("OnEnterPressed",Close)
+    input:SetScript("OnTextChanged",function(self,userInput)
+        if userInput and dialog.url then
+            self:SetText(dialog.url)
+            self:HighlightText()
+        end
+    end)
+    dialog:HookScript("OnHide",function()
+        dialog.url=nil
+        input:ClearFocus()
+        input:SetText("")
+    end)
+    function dialog:Open(url)
+        self.url=url
+        input:SetMaxLetters(#url)
+        input:SetText(url)
+        self:Show()
+        input:SetFocus()
+        input:HighlightText()
+    end
+    return dialog
+end
+
+local function GuildDiscord(page,section)
+    local view={buttons={},labels={}}
+    function view:Clear()
+        if self.dialog then self.dialog:Hide() end
+        for _,b in ipairs(self.buttons) do b.url=nil; b:Hide() end
+        for _,label in ipairs(self.labels) do label:SetText(""); label:Hide() end
+        self.source,self.guild,self.height=nil,nil,nil
+    end
+    local function Copy(button)
+        if not button.url or not button:IsVisible() or page.view~="info" then return end
+        if Restricted() or not IsInGuild() or Safe(GetGuildInfo("player"))~=view.guild
+            or Safe(C_GuildInfo.GetInfoText())~=view.source then
+            view:Clear()
+            return
+        end
+        if not view.dialog then view.dialog=CopyDiscordDialog(page) end
+        view.dialog:Open(button.url)
+    end
+    function view:Layout(value)
+        if self.source==value and self.guild==page.guild then return self.height end
+        self.source,self.guild=value,page.guild
+        if not value:lower():find("discord.",1,true) then return end
+        local parts,count=DiscordParts(value)
+        if count==0 then return end
+        local y,labels=48,0
+        for i,part in ipairs(parts) do
+            if i>1 then y=y+7 end
+            local widget
+            if part.url then
+                local index=part.index
+                widget=self.buttons[index] or Button(section,"",196,"TOP",0,0,Copy)
+                self.buttons[index]=widget
+                widget.url=part.url
+                widget:SetText(count==1 and "Copy Discord Link" or "Copy Discord Link "..index)
+            else
+                labels=labels+1
+                widget=self.labels[labels] or Label(section,"GameFontHighlight","TOP",0,0,section:GetWidth()-24,"CENTER")
+                self.labels[labels]=widget
+                widget:SetWordWrap(true)
+                widget:SetNonSpaceWrap(true)
+                widget:SetSpacing(4)
+                widget:SetTextColor(1,1,1)
+                widget:SetText(part.text)
+            end
+            widget:ClearAllPoints()
+            widget:SetPoint("TOP",section,"TOP",0,-y)
+            widget:Show()
+            y=y+(part.url and widget:GetHeight() or math.max(14,widget:GetStringHeight()))
+        end
+        self.height=y-48
+        return self.height
+    end
+    return view
+end
+
 local function BuildDetails(page,right)
     local width=398
     local body=page.detailBody
@@ -548,6 +693,7 @@ local function BuildDetails(page,right)
         text:SetSpacing(4)
         page.blocks[i]={frame=section,title=title,text=text}
     end
+    page.discord=GuildDiscord(page,page.blocks[2].frame)
     local card=CreateFrame("Frame",nil,body)
     card:SetSize(width,150)
     private.EquipmentInset(card)
@@ -600,6 +746,8 @@ end
 local function Detail(page)
     local info=page.view=="info" or page.view=="chat"
     local member=not info and page.selected
+    local discord=page.discord
+    if discord.source and (page.about~=discord.source or page.guild~=discord.guild) then discord:Clear() end
     local y=0
     local function Block(i,title,value,placeholder)
         local b=page.blocks[i]
@@ -608,6 +756,11 @@ local function Detail(page)
         b.frame:Show()
         b.title:SetText(title)
         local filled=value~=""
+        local height=i==2 and page.view=="info" and filled and discord:Layout(value)
+        if height then
+            y=y+48+height+18
+            return
+        end
         b.text:SetText(filled and value or placeholder)
         if filled then b.text:SetTextColor(1,1,1)
         else b.text:SetTextColor(.72,.66,.56) end
@@ -912,6 +1065,7 @@ function host.BuildGuildPage(page)
         if id=="management" and not CanManageGuild() then return false end
         self.editor:Hide()
         self.inviteDialog:Hide()
+        self.discord:Clear()
         self.search:ClearFocus()
         self.view=id
         Layout(id)
@@ -965,6 +1119,7 @@ function host.BuildGuildPage(page)
     page:SetScript("OnHide",function()
         page.editor:Hide()
         page.inviteDialog:Hide()
+        page.discord:Clear()
         page.chat:StopHistory()
         page.search:ClearFocus()
         page.communities:Stop()
