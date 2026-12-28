@@ -114,6 +114,9 @@ C_PartyInfo.InviteUnit=function(name) invited=name end
 local function click(b) b.scripts.OnClick(b) end
 BazUI:OpenTab("groups")
 local finder=p.finder
+local eye=w.sideStrip.buttons["social:finder"].pullArt
+assert(eye:GetTexture()=="Interface\\ICONS\\INV_SideTab_GroupFinder_c60")
+assert(eye.coords[1]==.03125 and eye.coords[2]==.96875)
 assert(finder:IsVisible() and finder.cards[1].category==2 and #p.results==5)
 assert(w.strip:GetPoint()=="TOP")
 click(finder.roles[3])
@@ -128,17 +131,47 @@ click(finder.remove)
 TestFire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
 assert(not listed)
 click(finder.nav.browse)
-click(finder.cards[1])
-click(finder.submit)
+assert(not finder.cards[1]:IsVisible() and not finder.roles[1]:IsVisible())
+assert(finder.categoryMenu:IsVisible() and finder.activityMenu.disabled and finder.refresh.disabled)
+local menu={}
+function menu:CreateRadio(label,selected,fn) self[#self+1]=fn end
+function menu:CreateCheckbox(label,selected,fn) self.check=fn end
+finder.categoryMenu.menu(nil,menu)
+menu[1]()
+assert(finder.pending and finder.category==2)
 TestFire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
-click(finder.resultList.rows[1])
+assert(not finder.activityMenu.disabled and finder.browseList.headers.players:IsVisible())
+click(finder.browseList.headers.players)
+assert(not finder.browseList.rows[1]:IsVisible())
+click(finder.browseList.headers.players)
+finder.activityMenu.menu(nil,menu)
+menu.check()
+assert(finder.selected[20] and finder.pending)
+TestFire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+click(finder.refresh)
+assert(finder.pending)
+TestFire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+click(finder.browseList.rows[1])
 leader="Brad"
 click(finder.invite)
 assert(not invited)
 leader="Aria"
 click(finder.invite)
 assert(invited=="Aria")
+local previousResults,previousInfo=api.GetFilteredSearchResults,api.GetSearchResultInfo
+api.GetFilteredSearchResults=function() return 2,{7,8} end
+api.GetSearchResultInfo=function(id)
+    if id==8 then return {activityIDs={20},leaderName="Bea",numMembers=3} end
+    return previousInfo(id)
+end
+TestFire("LFG_LIST_SEARCH_RESULT_UPDATED")
+assert(finder.browseList.headers.groups:IsVisible() and finder.browseList.headers.players:IsVisible())
+assert(finder.browseList.rows[1].item.name=="Bea" and finder.browseList.rows[2].item.name=="Aria")
+api.GetFilteredSearchResults,api.GetSearchResultInfo=previousResults,previousInfo
+click(finder.nav.list)
+assert(finder.cards[1]:IsVisible() and not finder.categoryMenu:IsVisible())
 click(finder.nav.who)
+assert(not finder.browseList.headers.groups:IsVisible() and finder.query:IsVisible())
 finder.query:SetText("Cory")
 finder.whoFilters.classIDs[8]=true
 click(finder.go)

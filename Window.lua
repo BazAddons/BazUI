@@ -173,7 +173,8 @@ function Window:CreatePage(spec)
             end
             -- Crop the baked-in square icon rim and let the tab mask shape the art.
             button:SetFillToInterior(true)
-            button.pullArt:SetTexCoord(.1,.9,.1,.9)
+            local inset = sideSpec.iconInset or .1
+            button.pullArt:SetTexCoord(inset,1-inset,inset,1-inset)
             self.sideTabKeys[#self.sideTabKeys + 1] = key
             self.sideTabIDs[id] = key
             Window.sideActions[key] = function()

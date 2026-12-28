@@ -78,6 +78,80 @@ local function Activities(category,all,selected)
     end
     return ids
 end
+local function BrowseList(parent,p)
+    local scroll,body=ui.Scroll(parent,542,122,84)
+    local list={rows={},headers={}}
+    local function Header(key,title)
+        local h=CreateFrame("Button",nil,body)
+        list.headers[key]=h
+        h:SetSize(542,25)
+        local bg=h:CreateTexture(nil,"BACKGROUND")
+        bg:SetAtlas("common-button-list-collapseExpand")
+        bg:SetAllPoints(h)
+        ui.Label(h,"GameFontNormal","LEFT",10,0,460):SetText(title)
+        h.icon=h:CreateTexture(nil,"ARTWORK")
+        h.icon:SetSize(14,14)
+        h.icon:SetPoint("RIGHT",-9,0)
+        h:SetScript("OnClick",function()
+            h.closed=not h.closed
+            if h.closed and p.choice and p.choice.kind==key then p.choice=nil end
+            p:Render()
+        end)
+    end
+    Header("groups","Groups")
+    Header("players","Players")
+    local function Row()
+        local b=CreateFrame("Button",nil,body)
+        b:SetSize(542,64)
+        b.bg=b:CreateTexture(nil,"BACKGROUND")
+        b.bg:SetAllPoints(b)
+        b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        b.title=ui.Label(b,"GameFontHighlightLarge","TOPLEFT",10,-5,515)
+        b.sub=ui.Label(b,"GameFontDisable","TOPLEFT",10,-25,320)
+        b.roles=ui.Label(b,"GameFontHighlight","TOPRIGHT",-10,-25,196,"RIGHT")
+        b.style=ui.Label(b,"GameFontHighlight","TOPLEFT",10,-43,515)
+        b.style:SetTextColor(.1,1,.1)
+        b:SetScript("OnClick",function() b.item.click(b.item) end)
+        return b
+    end
+    function list:Set(items,reset)
+        local y,n=0,0
+        for _,key in ipairs({"groups","players"}) do
+            local h=self.headers[key]
+            h:Hide()
+            for _,item in ipairs(items) do
+                if item.kind==key then
+                    if not h:IsShown() then
+                        h:SetPoint("TOPLEFT",0,-y)
+                        h.icon:SetAtlas(h.closed and "common-button-list-plus" or "common-button-list-minus")
+                        h:Show()
+                        y=y+30
+                    end
+                    if not h.closed then
+                        n=n+1
+                        local b=self.rows[n] or Row()
+                        self.rows[n],b.item=b,item
+                        b:SetPoint("TOPLEFT",0,-y)
+                        b.bg:SetAtlas(item==p.choice and "common-button-list-mid2-selected" or "common-button-list-mid2")
+                        b.title:SetText(item.title)
+                        local c=item.color
+                        b.title:SetTextColor(c and c.r or 1,c and c.g or .82,c and c.b or .5)
+                        b.sub:SetText(item.sub)
+                        b.roles:SetText(item.roles)
+                        b.style:SetText(item.style)
+                        b:Show()
+                        y=y+68
+                    end
+                end
+            end
+        end
+        for i=n+1,#self.rows do self.rows[i]:Hide(); self.rows[i].item=nil end
+        body:SetHeight(math.max(1,y))
+        if reset then scroll:SetVerticalScroll(0) end
+    end
+    return list
+end
+
 function private.BuildFinder(page,right,restricted)
     local p=ui.Panel(page,right)
     page.finder=p
@@ -205,7 +279,11 @@ function private.BuildFinder(page,right,restricted)
             if #ids==0 then ids=Activities(p.category,p.all,p.selected) end
             p.filter,p.choice={},nil
             for _,id in ipairs(ids) do p.filter[id]=true end
-            if #ids==0 then return end
+            if #ids==0 then
+                p.showResults,p.entries,p.message=false,{},"No available activities."
+                p:Render(true)
+                return
+            end
             p.pending,p.showResults,p.entries,p.message=GetTime(),true,{},"Searching…"
             api.Search(p.category,0,0,nil,false,nil,ids)
             p:Render(true)
@@ -254,8 +332,7 @@ function private.BuildFinder(page,right,restricted)
     end)
     local function Options(reset)
         local info=C_LFGList.GetLfgCategoryInfo(p.category)
-        local browse=p.mode=="browse"
-        local mandatory=not browse and info.autoChooseActivity
+        local mandatory=info.autoChooseActivity
         p.back:SetShown(not p.active)
         categoryTitle:SetText(info.name)
         local rows={}
@@ -271,18 +348,18 @@ function private.BuildFinder(page,right,restricted)
         activities:Set(rows,reset)
         local ids=Selection()
         local err
-        if not browse and not mandatory then err=Error(ids) end
-        status:SetText(mandatory and "" or err or (browse and #ids==0 and "Search all activities" or #ids.." selected"))
-        p.submit:SetText(browse and "Search" or p.active and "Update" or Group() and "List group" or "List self")
+        if not mandatory then err=Error(ids) end
+        status:SetText(mandatory and "" or err or #ids.." selected")
+        p.submit:SetText(p.active and "Update" or Group() and "List group" or "List self")
         p.submit:SetEnabled(not mandatory and not err and #rows>0 and not p.pending)
-        p.styleButton:SetShown(not browse and not mandatory and not p.active)
-        p.voiceButton:SetShown(not browse and not mandatory)
+        p.styleButton:SetShown(not mandatory and not p.active)
+        p.voiceButton:SetShown(not mandatory)
         p.styleButton:SetText(styleNames[p.style] or "Playstyle")
-        p.remove:SetShown(not browse and p.active~=nil)
+        p.remove:SetShown(p.active~=nil)
         p.remove:SetEnabled(Leader())
     end
-    local resultList=ui.List(results,542,115,100)
-    p.resultList=resultList
+    local whoList=Layer(results)
+    p.resultList=ui.List(whoList,542,115,100)
     local query=ui.Search(results,266,"TOPLEFT",19,-72)
     p.whoFilters={classIDs={},raceIDs={},uiMapIDs={}}
     p.filterButton=ui.Button(results,"Filters",122,"TOPLEFT",295,-72,function(b) WhoMenu(p,b) end)
@@ -305,12 +382,84 @@ function private.BuildFinder(page,right,restricted)
     end
     query:SetScript("OnEnterPressed",SearchWho)
     p.go=ui.Button(results,"Search",132,"TOPRIGHT",-24,-72,SearchWho)
-    p.change=ui.Button(results,"Activities",145,"TOPLEFT",17,-72,function()
-        p.showResults=false
-        p:Render(true)
+    local browser=Layer(results)
+    local empty=ui.Label(browser,"GameFontDisable","TOP",0,-139,320,"CENTER")
+    empty:SetWordWrap(true)
+    p.browseList=BrowseList(browser,p)
+    local bg=browser:CreateTexture(nil,"BACKGROUND")
+    bg:SetAtlas("groupfinder-background")
+    bg:SetPoint("TOPLEFT",10,-110)
+    bg:SetPoint("BOTTOMRIGHT",-10,60)
+    local function Dropdown(x,width,label)
+        local d=CreateFrame("DropdownButton",nil,browser,"WowStyle1DropdownTemplate")
+        d:SetPoint("TOPLEFT",x,-71)
+        d:SetSize(width,26)
+        d:SetDefaultText(label)
+        return d
+    end
+    local category=Dropdown(48,168,CATEGORY or "Category")
+    local activity=Dropdown(231,218,LFGBROWSE_ACTIVITY_HEADER_DEFAULT or "Filter by activity")
+    p.categoryMenu,p.activityMenu=category,activity
+    local function Ready() return p.mode=="browse" and not Blocked() and Allowed() and not p.pending end
+    category:SetupMenu(function(_,root)
+        if Blocked() or not Allowed() then return end
+        for _,id in ipairs(C_LFGList.GetAvailableCategories() or {}) do
+            local info=C_LFGList.GetLfgCategoryInfo(id)
+            if info and #Activities(id,p.all,{})>0 then
+                root:CreateRadio(info.name,function() return p.category==id end,function()
+                    if not Ready() then return end
+                    p.category,p.selected=id,{}
+                    activity:GenerateMenu()
+                    Submit()
+                end)
+            end
+        end
     end)
-    local summary=ui.Label(results,"GameFontNormal","TOP",0,-76,230,"CENTER")
-    p.refresh=ui.Button(results,"Refresh",145,"TOPRIGHT",-17,-72,Submit)
+    activity:SetupMenu(function(_,root)
+        if p.mode~="browse" or not p.category or Blocked() or not Allowed() then return end
+        if root.SetScrollMode then root:SetScrollMode(400) end
+        for _,id in ipairs(Activities(p.category,p.all,p.selected)) do
+            root:CreateCheckbox(Name(C_LFGList.GetActivityInfoTable(id)),function() return p.selected[id] end,function()
+                if not Ready() then return end
+                p.selected[id]=not p.selected[id] or nil
+                Submit()
+            end)
+        end
+    end)
+    local refresh=CreateFrame("Button",nil,browser)
+    p.refresh=refresh
+    refresh:SetSize(26,26)
+    refresh:SetPoint("TOPLEFT",461,-71)
+    refresh:SetNormalTexture("Interface\\Buttons\\UI-SquareButton-Up")
+    refresh:SetPushedTexture("Interface\\Buttons\\UI-SquareButton-Down")
+    local icon=refresh:CreateTexture(nil,"OVERLAY")
+    icon:SetTexture("Interface\\Buttons\\UI-RefreshButton")
+    icon:SetSize(16,16)
+    icon:SetPoint("CENTER",-1,0)
+    refresh:SetScript("OnClick",Submit)
+    local gear=CreateFrame("Button",nil,browser)
+    gear:SetSize(18,18)
+    gear:SetPoint("TOPRIGHT",-23,-66)
+    local cog=gear:CreateTexture(nil,"ARTWORK")
+    cog:SetAtlas("OptionsIcon-Brown")
+    cog:SetAllPoints(gear)
+    gear:SetScript("OnClick",function()
+        MenuUtil.CreateContextMenu(gear,function(_,root)
+            for i,b in ipairs(p.roles) do
+                root:CreateCheckbox(b.label:GetText(),function() return p.flags[i] end,function()
+                    if Ready() then p.flags[i]=not p.flags[i]; Submit() end
+                end)
+            end
+            root:CreateCheckbox("Show all levels",function() return p.all end,function()
+                if not Ready() then return end
+                p.all,p.selected=not p.all,{}
+                if p.category and #Activities(p.category,p.all,{})==0 then p:Switch("browse"); return end
+                category:GenerateMenu()
+                activity:GenerateMenu()
+                Submit()
+            end)
+        end)
+    end)
     local extra=ui.Label(results,"GameFontHighlight","BOTTOM",0,63,520,"CENTER")
     local function Select(row)
         p.choice=row
@@ -330,11 +479,11 @@ function private.BuildFinder(page,right,restricted)
     local function CanInvite(solo)
         return solo and (not IsInGroup() or UnitIsGroupLeader("player") or UnitIsGroupAssistant("player"))
     end
-    p.whisper=Bottom(results,"Whisper",-88,156,function()
+    p.whisper=Bottom(results,"Whisper",-191,156,function()
         local name=Current()
         if name then ChatFrameUtil.SendTell(name) end
     end)
-    p.invite=Bottom(results,"Invite",88,156,function()
+    p.invite=Bottom(results,"Invite",191,156,function()
         local name,solo=Current()
         if name and CanInvite(solo) then C_PartyInfo.InviteUnit(name) end
     end)
@@ -363,23 +512,30 @@ function private.BuildFinder(page,right,restricted)
                     local counts=C_LFGList.GetSearchResultMemberCounts(id) or {}
                     local solo=v.numMembers==1 and C_LFGList.GetSearchResultPlayerInfo(id,1)
                     local roles=solo and solo.lfgRoles
-                    local roleNames={}
+                    local roleIcons={}
                     local match=not (p.flags[1] or p.flags[2] or p.flags[3])
                     for i,role in ipairs({"TANK","HEALER","DAMAGER"}) do
                         local has=roles and roles[keys[i]]
-                        if has then roleNames[#roleNames+1]=({"Tank","Healer","Damage"})[i] end
+                        if has then
+                            local suffix=({"tank","heal","dps"})[i]
+                            roleIcons[#roleIcons+1]="|A:groupfinder-icon-role-micro-"..suffix..":16:16|a"
+                        end
                         if p.flags[i] and (has or (not solo and (counts[role.."_REMAINING"] or 0)>0)) then match=true end
                     end
                     if #names>0 and match and (not p.flags[4] or v.newPlayerFriendly) then
-                        rows[#rows+1]={id=id,name=v.leaderName,title=v.leaderName.."   •   "..table.concat(names,", "),
-                            sub=solo and ("Level "..(solo.level or "?").."   "..(solo.classFilename or "").."   "..table.concat(roleNames," / "))
-                                or ("%d members   •   %d tank   /   %d heal   /   %d damage"):format(v.numMembers,counts.TANK or 0,counts.HEALER or 0,counts.DAMAGER or 0),
-                            detail=v.comment,click=Select}
+                        local style=v.generalPlaystyle and GetGeneralPlaystyleString and GetGeneralPlaystyleString(v.generalPlaystyle)
+                        rows[#rows+1]={id=id,name=v.leaderName,kind=v.numMembers==1 and "players" or "groups",
+                            title=v.leaderName..(solo and ("  |cff999999Lvl "..(solo.level or "?").."|r") or "  ("..v.numMembers..")"),
+                            color=solo and RAID_CLASS_COLORS and RAID_CLASS_COLORS[solo.classFilename],
+                            sub=table.concat(names,", "),
+                            roles=solo and ("Roles: "..table.concat(roleIcons," ")) or
+                                ("%d tank / %d heal / %d damage"):format(counts.TANK or 0,counts.HEALER or 0,counts.DAMAGER or 0),
+                            style=style or v.comment or "",detail=v.comment,click=Select}
                     end
                 end
             end
         end
-        p.entries,p.choice,p.message=rows,nil,#rows==0 and "No matches found." or ""
+        p.entries,p.choice,p.message=rows,nil,who and #rows==0 and "No matches found." or nil
         p:Render(true)
     end
     local function Results(reset)
@@ -388,19 +544,34 @@ function private.BuildFinder(page,right,restricted)
         p.filterButton:SetShown(who)
         p.go:SetShown(who)
         p.go:SetEnabled(not p.whoPending)
-        p.change:SetShown(not who)
-        p.refresh:SetShown(not who)
-        p.refresh:SetEnabled(not p.pending)
-        p.change:SetEnabled(not p.pending)
-        summary:SetShown(not who)
-        if not who then summary:SetText(C_LFGList.GetLfgCategoryInfo(p.category).name) end
-        for _,r in ipairs(p.entries) do r.selected=r==p.choice end
-        resultList:Set(p.entries,reset)
+        browser:SetShown(not who)
+        whoList:SetShown(who)
+        if who then
+            for _,r in ipairs(p.entries) do r.selected=r==p.choice end
+            p.resultList:Set(p.entries,reset)
+        else
+            category:SetEnabled(not p.pending)
+            gear:SetEnabled(not p.pending)
+            activity:SetEnabled(p.category~=nil and not p.pending)
+            refresh:SetEnabled(p.category~=nil and not p.pending)
+            icon:SetDesaturated(not p.category or not not p.pending)
+            p.browseList:Set(p.entries,reset)
+        end
+        p.whisper:SetText(who and "Whisper" or "Send Message")
+        p.invite:SetText(who and "Invite" or "Group Invite")
         extra:SetText(p.choice and p.choice.detail or "")
         local name,solo=Current()
         p.whisper:SetEnabled(name~=nil)
         p.invite:SetEnabled(not not CanInvite(solo))
-        if #p.entries==0 then notice:SetText(p.message or "Search by player, zone, or level."); notice:Show() end
+        empty:SetShown(not who and #p.entries==0)
+        if #p.entries==0 then
+            if who then
+                notice:SetText(p.message or "Search by player, zone, or level.")
+                notice:Show()
+            else
+                empty:SetText(p.message or "No groups found. If you can't find what you're looking for, consider starting a group.")
+            end
+        end
     end
     function p:Render(reset)
         for mode,b in pairs(self.nav) do b:SetEnabled(mode~=self.mode) end
@@ -414,7 +585,7 @@ function private.BuildFinder(page,right,restricted)
             notice:Show()
             return
         end
-        if self.mode=="who" or self.showResults then
+        if self.mode~="list" then
             results:Show()
             Results(reset)
             return
@@ -441,6 +612,11 @@ function private.BuildFinder(page,right,restricted)
         WhoOff()
         self.mode,self.category,self.showResults,self.pending=mode,nil,false,nil
         self.entries,self.message,self.choice,self.selected={},nil,nil,{}
+        if mode=="browse" and not Blocked() and Allowed() then
+            category:GenerateMenu()
+            activity:GenerateMenu()
+            for _,h in pairs(self.browseList.headers) do h.closed=false end
+        end
         self.active,self.style=nil,nil
         self.voice=nil
         self.voiceButton:SetText("No voice")

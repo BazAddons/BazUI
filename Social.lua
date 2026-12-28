@@ -7,7 +7,7 @@ local views={
     {id="raid",title="Raid",icon=132486},
     {id="channels",title="Chat Channels",icon=2056011},
     {id="quick",title="Quick Join",icon=134148},
-    {id="finder",title="Dungeon Finder",icon="Interface\\Icons\\INV_Misc_Eye_01"},
+    {id="finder",title="Dungeon Finder",icon="Interface\\ICONS\\INV_SideTab_GroupFinder_c60",iconInset=.03125},
     {id="ignored",title="Ignored Players",icon="Interface\\Icons\\Spell_Shadow_ConeOfSilence"},
 }
 local filters={"All","Online","Same zone","Within 5 levels","Favorites"}

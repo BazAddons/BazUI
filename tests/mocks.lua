@@ -23,6 +23,8 @@ function widget:SetScrollChild(child) self.scrollChild=child end
 function widget:GetScrollChild() return self.scrollChild end
 ScrollUtil = {InitScrollFrameWithScrollBar=function() end}
 function widget:SetChecked(value) self.checked = value end
+function widget:SetDefaultText(text) self.default=text end
+function widget:GenerateMenu() self.generated=true end
 function widget:SetupMenu(fn) self.menu=fn end
 function SetPortraitTexture(texture,unit) texture.portrait = unit end
 CharacterFrame = CreateFrame("Frame",nil,UIParent)
