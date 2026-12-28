@@ -22,7 +22,7 @@
 --     newer copy's method is the one that runs.
 ---------------------------------------------------------------------------
 local addonName, private = ...
-local VERSION = 16
+local VERSION = 19
 
 local lib = _G.BazLibShared
 if lib and (lib.version or 0) >= VERSION then
@@ -974,6 +974,13 @@ do
 
     local function attach(f)
         if not available(f) or panels.handles[f] then return end
+        -- Naowh builds its replacement one stratum above the native panel.
+        -- Promoting the native frame puts that replacement above its DIALOG
+        -- enchant picker. Leave layering and dragging to Naowh in this case.
+        if f == ProfessionsFrame then
+            local professions = _G.NaowhForever and _G.NaowhForever.Professions
+            if professions and professions.Window then return end
+        end
         if not stack(f) then return end
         local handle = CreateFrame("Frame", nil, f)
         panels.handles[f] = handle
@@ -1018,9 +1025,38 @@ do
         panels.skin = skin
     end
 
+    -- Blizzard reuses one item picker and resets its strata to HIGH on every
+    -- open. Follow our raised Professions panel only while it owns the picker.
+    function lib:AlignProfessionPicker(owner, behavior)
+        local frame = ProfessionsFrame
+        if not frame or not panels.handles[frame] or not available(frame)
+            or frame:GetFrameStrata() ~= "DIALOG" or type(behavior) ~= "table" then return end
+        local picker = behavior.flyout
+        if type(picker) ~= "table" or not picker.GetParent or not owner
+            or (picker.IsForbidden and picker:IsForbidden()) or picker:GetParent() ~= owner
+            or picker:GetFrameStrata() ~= "HIGH" then return end
+        local parent = owner
+        while parent and parent ~= frame do
+            if not parent.GetParent or (parent.IsForbidden and parent:IsForbidden()) then return end
+            parent = parent:GetParent()
+        end
+        if parent ~= frame then return end
+        picker:SetFrameStrata("DIALOG")
+        local level = math.max(frame:GetFrameLevel(), owner:GetFrameLevel()) + 20
+        if picker:GetFrameLevel() < level then picker:SetFrameLevel(level) end
+    end
+
     function lib:RefreshPanels()
         if InCombatLockdown and InCombatLockdown() then return end
-        for _, name in ipairs(names) do attach(_G[name]) end
+        if not panels.pickerHook and type(OpenProfessionsItemFlyout) == "function" then
+            hooksecurefunc("OpenProfessionsItemFlyout", function(_, owner, behavior)
+                lib:AlignProfessionPicker(owner, behavior)
+            end)
+            panels.pickerHook = true
+        end
+        for _, name in ipairs(names) do
+            if name ~= "ProfessionsFrame" or panels.pickerHook then attach(_G[name]) end
+        end
         skinMenu()
     end
 
