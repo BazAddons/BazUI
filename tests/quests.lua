@@ -81,6 +81,32 @@ host:OpenQuestJournal(2)
 assert(page.pendingQuest==2)
 TestAdvance(.1)
 assert(page.selected==2 and page.view=="active" and page.zone==40)
+local originalFrame,oldUtil,oldSuper=CreateFrame,POIButtonUtil,C_SuperTrack
+local oldComplete=log.IsComplete
+POIButtonUtil={Style={QuestInProgress="dots",QuestComplete="turnin"}}
+C_SuperTrack={GetSuperTrackedQuestID=function() return 2 end}
+function CreateFrame(kind,name,parent,template)
+    local f=originalFrame(kind,name,parent,template)
+    if template=="POIButtonTemplate" then
+        function f:SetQuestID(id) self.markerID=id end
+        function f:SetStyle(style) self.markerStyle=style end
+        function f:SetSelected(v) self.highlighted=v end
+        function f:UpdateButtonStyle() self.updated=true end
+    end
+    return f
+end
+page:Refresh()
+local first=page.list.rows[1]
+local poi=first.poi
+assert(poi.markerID==2 and poi.markerStyle=="dots" and poi.highlighted and poi.updated)
+assert(not first.icon:IsShown() and poi.canClick==false)
+log.IsComplete=function(id) return id==2 end
+C_SuperTrack.GetSuperTrackedQuestID=function() return 99 end
+page:Refresh()
+assert(first.poi==poi and poi.markerStyle=="turnin" and not poi.highlighted)
+CreateFrame,POIButtonUtil,C_SuperTrack,log.IsComplete=originalFrame,oldUtil,oldSuper,oldComplete
+page:Refresh()
+assert(not poi:IsShown() and first.icon:IsShown() and first.icon.atlas:lower():find("in%-progress"))
 local track=page.zones.rows[1].track
 assert(track:GetHeight()==12 and not track.value)
 local zoneRow=page.zones.rows[1]

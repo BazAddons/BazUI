@@ -479,6 +479,36 @@ local function Details(page,q)
     page.selected=q and q.id
 end
 
+-- Use the same native marker as BazQuest, leaving clicks to the journal row.
+local function QuestMarker(row,id,active,superTracked,atlas)
+    if active then
+        local complete=C_QuestLog.IsComplete(id)
+        local styles=POIButtonUtil and POIButtonUtil.Style
+        if styles then
+            if not row.poi then
+                row.poi=CreateFrame("Button",nil,row,"POIButtonTemplate")
+                row.poi:SetPoint("CENTER",row.icon)
+                row.poi:SetSize(24,24)
+                row.poi:EnableMouse(false)
+            end
+            row.poi:SetQuestID(id)
+            row.poi:SetStyle(complete and styles.QuestComplete or styles.QuestInProgress)
+            row.poi:SetSelected(id==superTracked)
+            row.poi:UpdateButtonStyle()
+            row.poi:Show()
+            row.icon:Hide()
+            return
+        end
+        atlas=complete and "QuestTurnin" or "Quest-In-Progress-Icon-yellow"
+    end
+    if row.poi then row.poi:Hide() end
+    if C_Texture and C_Texture.GetAtlasInfo and not C_Texture.GetAtlasInfo(atlas) then
+        atlas=atlas:lower().."-c60"
+    end
+    row.icon:SetAtlas(atlas)
+    row.icon:Show()
+end
+
 local function Render(page,reset,reveal)
     if page.view=="attunements" then return end
     local query=(page.search:GetText() or ""):lower():match("^%s*(.-)%s*$")
@@ -523,14 +553,11 @@ local function Render(page,reset,reveal)
     for i,q in ipairs(quests) do
         if q.id==(reveal or page.selected) then selected,qi=q,i end
     end
+    local superTracked=C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID()
     for i,q in ipairs(quests) do
         local row=Row(mid,i,false)
         Paint(row,i,selected==q)
-        local atlas=statuses[q.status][1]
-        if C_Texture and C_Texture.GetAtlasInfo and not C_Texture.GetAtlasInfo(atlas) then
-            atlas=atlas:lower().."-c60"
-        end
-        row.icon:SetAtlas(atlas)
+        QuestMarker(row,q.id,page.active[q.id],superTracked,statuses[q.status][1])
         row.name:SetText(QuestTitle(q,16))
         row.count:SetText(q.level>0 and q.level or "")
         row:SetScript("OnClick",function()
@@ -1520,6 +1547,7 @@ function host.BuildQuestsPage(page)
     end)
     page:RegisterEvent("QUEST_LOG_UPDATE")
     page:RegisterEvent("QUEST_WATCH_LIST_CHANGED")
+    page:RegisterEvent("SUPER_TRACKING_CHANGED")
     page:RegisterEvent("GROUP_ROSTER_UPDATE")
     page:SetScript("OnEvent",function(self)
         if self.view=="attunements" or self.queued or not self:IsVisible() then return end
